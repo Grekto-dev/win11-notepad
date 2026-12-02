@@ -55,7 +55,7 @@ Version: $VERSION
 Section: editors
 Priority: optional
 Architecture: all
-Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, gir1.2-pango-1.0
+Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, gir1.2-pango-1.0, librsvg2-common
 Installed-Size: $SIZE
 Maintainer: Grekto-dev <176182924+Grekto-dev@users.noreply.github.com>
 Homepage: https://github.com/Grekto-dev/win11-notepad

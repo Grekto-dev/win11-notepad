@@ -8,6 +8,7 @@ from .theme import set_cairo_color, rounded_rect
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 _GEAR_CACHE = None
+_APP_ICON_CACHE = {}
 
 
 def _svg_arc_to_cairo(cr: cairo.Context, x1: float, y1: float, rx: float, ry: float,
@@ -88,54 +89,42 @@ def _load_gear_svg():
     return _GEAR_CACHE
 
 
+def _load_app_icon_pixbuf(px: int):
+    """Load and cache the incorporated Notepad_Win11.svg icon scaled cleanly to px."""
+    px = max(1, int(px))
+    if px in _APP_ICON_CACHE:
+        return _APP_ICON_CACHE[px]
+    from gi.repository import GdkPixbuf
+    svg_path = os.path.join(ASSETS_DIR, "Notepad_Win11.svg")
+    png_path = os.path.join(ASSETS_DIR, "notepad.png")
+    pb = None
+    for path in (svg_path, png_path):
+        if os.path.exists(path):
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, px, px, True)
+                break
+            except Exception:
+                pb = None
+    _APP_ICON_CACHE[px] = pb
+    return pb
+
+
 def draw_notepad_app_icon(cr: cairo.Context, x: float, y: float, size: float):
-    """Draw the Windows 11 spiral-bound blue Notepad icon matching 1920x1080 title/taskbar reference."""
+    """Draw the incorporated Notepad_Win11.svg app icon centered in a size x size box."""
+    px = max(1, int(round(size)))
+    pb = _load_app_icon_pixbuf(px)
+    if pb is None:
+        return
+    from gi.repository import Gdk
     cr.save()
-    cr.new_path()
-    s = size / 16.0
-    cr.translate(x, y)
-    cr.scale(s, s)
-
-    # Warm brown back cover (clean rounded bottom corners matching taskbar reference)
-    cr.set_source_rgb(0.65, 0.33, 0.03)
-    rounded_rect(cr, 1.8, 12.2, 12.4, 3.2, 1.1)
-    cr.fill()
-    cr.set_source_rgba(0.28, 0.12, 0.01, 0.45)
-    rounded_rect(cr, 1.8, 12.2, 12.4, 1.6, 0.5)
-    cr.fill()
-
-    # Off-white stacked paper edge
-    cr.set_source_rgb(0.91, 0.90, 0.89)
-    rounded_rect(cr, 1.8, 11.4, 12.4, 2.5, 0.9)
-    cr.fill()
-    cr.set_source_rgba(0.65, 0.63, 0.60, 0.45)
-    cr.rectangle(1.8, 13.1, 12.4, 0.6)
-    cr.fill()
-
-    # Sky-blue rounded page body
-    pat = cairo.LinearGradient(2.0, 2.0, 14.0, 13.0)
-    pat.add_color_stop_rgb(0.0, 0.44, 0.84, 0.97)
-    pat.add_color_stop_rgb(1.0, 0.28, 0.71, 0.89)
-    cr.set_source(pat)
-    rounded_rect(cr, 1.8, 2.0, 12.4, 11.0, 1.1)
-    cr.fill()
-
-    # Top binding loops (4 symmetrical dark-teal loops)
-    ring_xs = [3.1, 5.85, 8.65, 11.4]
-    for rx in ring_xs:
-        cr.set_source_rgb(0.02, 0.40, 0.57)
-        rounded_rect(cr, rx, 0.7, 1.5, 2.4, 0.5)
-        cr.fill()
-        cr.set_source_rgba(0.38, 0.82, 0.96, 0.28)
-        cr.rectangle(rx, 2.0, 1.5, 0.95)
-        cr.fill()
-
-    # Three horizontal rounded lines
-    cr.set_source_rgb(0.03, 0.42, 0.59)
-    for ly in (4.8, 7.1, 9.4):
-        rounded_rect(cr, 3.8, ly, 8.4, 1.2, 0.45)
-        cr.fill()
-
+    dx = (size - pb.get_width() * (size / px)) / 2.0
+    dy = (size - pb.get_height() * (size / px)) / 2.0
+    cr.translate(x + dx, y + dy)
+    if abs(size - px) > 1e-6:
+        s = size / px
+        cr.scale(s, s)
+    Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+    cr.paint()
     cr.restore()
 
 
