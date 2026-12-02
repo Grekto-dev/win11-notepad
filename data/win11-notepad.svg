@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-label="Notepad">
+  <defs>
+    <linearGradient id="pageGrad" x1="8" y1="8" x2="56" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#70D6F7"/>
+      <stop offset="100%" stop-color="#47B5E3"/>
+    </linearGradient>
+  </defs>
+  <!-- Warm brown back cover -->
+  <rect x="7.2" y="48.8" width="49.6" height="12.8" rx="4.4" fill="#A65408"/>
+  <rect x="7.2" y="48.8" width="49.6" height="6.4" rx="2.0" fill="#471F03" fill-opacity="0.45"/>
+  <!-- Off-white stacked paper edge -->
+  <rect x="7.2" y="45.6" width="49.6" height="10.0" rx="3.6" fill="#E8E6E3"/>
+  <rect x="7.2" y="52.4" width="49.6" height="2.4" fill="#A6A19A" fill-opacity="0.45"/>
+  <!-- Sky-blue main page -->
+  <rect x="7.2" y="8.0" width="49.6" height="44.0" rx="4.4" fill="url(#pageGrad)"/>
+  <!-- Top binding loops -->
+  <rect x="12.4" y="2.8" width="6.0" height="9.6" rx="2.0" fill="#056691"/>
+  <rect x="23.4" y="2.8" width="6.0" height="9.6" rx="2.0" fill="#056691"/>
+  <rect x="34.6" y="2.8" width="6.0" height="9.6" rx="2.0" fill="#056691"/>
+  <rect x="45.6" y="2.8" width="6.0" height="9.6" rx="2.0" fill="#056691"/>
+  <!-- Highlight inside loops over paper -->
+  <rect x="12.4" y="8.0" width="6.0" height="3.8" fill="#61D1F5" fill-opacity="0.28"/>
+  <rect x="23.4" y="8.0" width="6.0" height="3.8" fill="#61D1F5" fill-opacity="0.28"/>
+  <rect x="34.6" y="8.0" width="6.0" height="3.8" fill="#61D1F5" fill-opacity="0.28"/>
+  <rect x="45.6" y="8.0" width="6.0" height="3.8" fill="#61D1F5" fill-opacity="0.28"/>
+  <!-- Three horizontal text lines -->
+  <rect x="15.2" y="19.2" width="33.6" height="4.8" rx="1.8" fill="#086B96"/>
+  <rect x="15.2" y="28.4" width="33.6" height="4.8" rx="1.8" fill="#086B96"/>
+  <rect x="15.2" y="37.6" width="33.6" height="4.8" rx="1.8" fill="#086B96"/>
+</svg>

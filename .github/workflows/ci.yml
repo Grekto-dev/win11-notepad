@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-pango-1.0 \
+            xvfb fakeroot dpkg-dev desktop-file-utils
+      - name: Validate desktop entry
+        run: desktop-file-validate data/dev.cleanroom.Win11Notepad.desktop
+      - name: Run unit & UI tests
+        run: xvfb-run -a python3 -m unittest -v tests/test_notepad.py
+      - name: Build .deb package
+        run: scripts/build-deb.sh

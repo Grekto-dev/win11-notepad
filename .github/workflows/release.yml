@@ -1,0 +1,70 @@
+name: Release
+
+# Pushing a tag like v1.0.0 tests the project, builds win11-notepad_<version>_all.deb and publishes a GitHub Release.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-pango-1.0 \
+            xvfb fakeroot dpkg-dev desktop-file-utils
+
+      - name: Check that the tag matches the version in code
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          code_version="$(python3 -c 'import re; print(re.search(r"__version__\s*=\s*\"([^\"]+)\"", open("win11_notepad/__init__.py").read()).group(1))')"
+          tag_version="${GITHUB_REF_NAME#v}"
+          echo "tag=$tag_version code=$code_version"
+          test "$tag_version" = "$code_version"
+
+      - name: Run unit & UI tests
+        run: xvfb-run -a python3 -m unittest -v tests/test_notepad.py
+
+      - name: Validate desktop entry
+        run: desktop-file-validate data/dev.cleanroom.Win11Notepad.desktop
+
+      - name: Build .deb package
+        run: scripts/build-deb.sh
+
+      - name: Install package and smoke-test
+        run: |
+          sudo apt-get install -y --no-install-recommends ./dist/win11-notepad_*_all.deb
+          win11-notepad --version
+          export NO_AT_BRIDGE=1
+          set +e
+          xvfb-run -a timeout -k 2 6 win11-notepad > /tmp/notepad-smoke.log 2>&1 < /dev/null
+          code=$?
+          set -e
+          cat /tmp/notepad-smoke.log
+          test "$code" = "124"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: win11-notepad-deb
+          path: |
+            dist/*.deb
+            dist/*.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.sha256 \
+            --title "Win11 Notepad for Linux ${GITHUB_REF_NAME#v}" \
+            --notes-file RELEASE_NOTES.md \
+            --verify-tag

@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Notepad
+Name[pt_BR]=Bloco de notas
+GenericName=Text Editor
+GenericName[pt_BR]=Editor de texto
+Comment=Windows 11-inspired clean-room text and Markdown editor
+Comment[pt_BR]=Editor de texto e Markdown inspirado no Bloco de Notas do Windows 11
+Exec=win11-notepad %F
+Icon=win11-notepad
+Terminal=false
+Categories=Utility;TextEditor;GTK;
+StartupWMClass=win11-notepad
+MimeType=text/plain;text/markdown;text/x-log;application/x-shellscript;text/csv;
+Keywords=notepad;text;editor;markdown;bloco de notas;
+Actions=NewWindow;Settings;
+
+[Desktop Action NewWindow]
+Name=New Window
+Name[pt_BR]=Nova janela
+Exec=win11-notepad
+
+[Desktop Action Settings]
+Name=Settings
+Name[pt_BR]=Configurações
+Exec=win11-notepad --settings

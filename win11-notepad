@@ -1,0 +1,22 @@
+#!/usr/bin/python3
+"""Launcher for Windows 11 Notepad (Clean-Room Clone)."""
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+# Support both repo layout and /usr/lib/win11-notepad/bin/win11-notepad layout
+pkg_root = os.path.dirname(here) if os.path.basename(here) == "bin" else here
+if pkg_root not in sys.path:
+    sys.path.insert(0, pkg_root)
+
+if "--version" in sys.argv[1:] or "-V" in sys.argv[1:]:
+    import re
+    init_path = os.path.join(pkg_root, "win11_notepad", "__init__.py")
+    ver = re.search(r'__version__\s*=\s*"([^"]+)"', open(init_path, encoding="utf-8").read()).group(1)
+    print("win11-notepad", ver)
+    sys.exit(0)
+
+from win11_notepad.app import main
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
