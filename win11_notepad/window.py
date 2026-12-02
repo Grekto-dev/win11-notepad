@@ -1,4 +1,5 @@
 """Main Windows 11 Notepad Window: rounded CSD frame, tabs, menus, editor, overlays, printing."""
+import ctypes
 import datetime
 import os
 import urllib.parse
@@ -7,6 +8,32 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
+
+_X11_LIB = None
+
+
+def _get_x11():
+    global _X11_LIB
+    if _X11_LIB is False:
+        return None
+    if _X11_LIB is None:
+        try:
+            lib = ctypes.cdll.LoadLibrary("libX11.so.6")
+            lib.XOpenDisplay.restype = ctypes.c_void_p
+            lib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+            lib.XInternAtom.restype = ctypes.c_ulong
+            lib.XChangeProperty.argtypes = [
+                ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong,
+                ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int,
+            ]
+            lib.XDeleteProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
+            lib.XFlush.argtypes = [ctypes.c_void_p]
+            lib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+            _X11_LIB = lib
+        except Exception:
+            _X11_LIB = False
+            return None
+    return _X11_LIB
 
 from .theme import get_palette, build_css, set_cairo_color, rounded_rect, ease_out_cubic
 from .document import DocumentTab, detect_encoding_and_eol, encode_text, LINE_ENDINGS, ENCODINGS, get_encoding_label
@@ -136,6 +163,9 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.connect("button-press-event", self._on_win_press)
         self.connect("key-press-event", self._on_key_press)
         self.connect("window-state-event", self._on_win_state)
+        self.connect("realize", lambda *_: self._sync_win11_max_button())
+        self.connect("map-event", lambda *_: self._sync_win11_max_button())
+        self.connect("configure-event", lambda *_: self._sync_win11_max_button())
         self.connect("notify::is-active", lambda *_: (self.tabbar.queue_draw(), self.queue_draw()))
         self.connect("delete-event", self._on_delete_event)
 
@@ -182,8 +212,37 @@ class NotepadWindow(Gtk.ApplicationWindow):
             self.present()
         else:
             self.set_decorated(enabled)
+        self._sync_win11_max_button()
         self.tabbar.queue_draw()
         self.queue_draw()
+
+    def _sync_win11_max_button(self):
+        """Advertise _WIN11_MAX_BUTTON on X11 when using Win11 CSD so WMs/daemons do not overlay duplicate buttons."""
+        gw = self.get_window()
+        if not gw or not hasattr(gw, "get_xid"):
+            return
+        x11 = _get_x11()
+        if not x11:
+            return
+        try:
+            xid = gw.get_xid()
+            dpy = x11.XOpenDisplay(None)
+            if not dpy:
+                return
+            try:
+                prop = x11.XInternAtom(dpy, b"_WIN11_MAX_BUTTON", False)
+                if self.use_system_title_bar:
+                    x11.XDeleteProperty(dpy, xid, prop)
+                else:
+                    w = max(200, self.get_allocated_width())
+                    card = x11.XInternAtom(dpy, b"CARDINAL", False)
+                    vals = (ctypes.c_long * 4)(w - Win11TabBar.CAPTION_W * 2, 0, Win11TabBar.CAPTION_W, Win11TabBar.CAPTION_H)
+                    x11.XChangeProperty(dpy, xid, prop, card, 32, 0, vals, 4)
+                x11.XFlush(dpy)
+            finally:
+                x11.XCloseDisplay(dpy)
+        except Exception:
+            pass
 
     def apply_editor_font_and_wrap(self):
         doc = self.current_doc()

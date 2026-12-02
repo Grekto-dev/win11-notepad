@@ -216,6 +216,9 @@ class TestNotepadWindowUI(unittest.TestCase):
         self.assertFalse(win.use_system_title_bar)
         self.assertFalse(win.get_decorated())
 
+        # Verify _WIN11_MAX_BUTTON hint does not crash and syncs cleanly on X11
+        win._sync_win11_max_button()
+
         win.destroy()
         self._pump()
 
