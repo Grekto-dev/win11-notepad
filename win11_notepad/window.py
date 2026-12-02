@@ -1,4 +1,5 @@
 """Main Windows 11 Notepad Window: rounded CSD frame, tabs, menus, editor, overlays, printing."""
+import cairo
 import ctypes
 import datetime
 import os
@@ -159,6 +160,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
         # Events for CSD frame, resize edges, focus, close
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("draw", self._on_draw_frame)
+        self.connect_after("draw", self._on_draw_frame_after)
         self.connect("motion-notify-event", self._on_win_motion)
         self.connect("button-press-event", self._on_win_press)
         self.connect("key-press-event", self._on_key_press)
@@ -170,8 +172,8 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.connect("delete-event", self._on_delete_event)
 
         self.apply_theme()
-        self.update_statusbar_visibility()
         self.show_all()
+        self.update_statusbar_visibility()
         self.findbar.hide()
         if config.get("window_maximized", False):
             self.maximize()
@@ -335,21 +337,36 @@ class NotepadWindow(Gtk.ApplicationWindow):
         p = self.palette
         r = 0.0 if (self.is_maximized_state or self.use_system_title_bar) else 8.0
 
-        cr.set_operator(1)  # SOURCE clear
+        cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
-        cr.set_operator(2)  # OVER
+        cr.set_operator(cairo.OPERATOR_OVER)
 
         set_cairo_color(cr, p["win_bg"])
         rounded_rect(cr, 0, 0, aw, ah, r)
         cr.fill()
+        return False
 
-        # Clip children inside rounded frame via border overlay after children or subtle outline
-        if not self.is_maximized_state and not self.use_system_title_bar:
-            set_cairo_color(cr, p["win_border"] if self.is_active() else p["win_border_inactive"])
-            rounded_rect(cr, 0.5, 0.5, aw - 1.0, ah - 1.0, r)
-            cr.set_line_width(1.0)
-            cr.stroke()
+    def _on_draw_frame_after(self, w, cr):
+        if self.is_maximized_state or self.use_system_title_bar:
+            return False
+        aw, ah = w.get_allocated_width(), w.get_allocated_height()
+        r = 8.0
+        p = self.palette
+
+        # Mask child surfaces (tabbar, statusbar, editor, hover highlights, overlays) to rounded frame
+        cr.save()
+        cr.set_operator(cairo.OPERATOR_DEST_IN)
+        cr.set_source_rgba(0, 0, 0, 1)
+        rounded_rect(cr, 0, 0, aw, ah, r)
+        cr.fill()
+
+        cr.set_operator(cairo.OPERATOR_OVER)
+        set_cairo_color(cr, p["win_border"] if self.is_active() else p["win_border_inactive"])
+        rounded_rect(cr, 0.5, 0.5, aw - 1.0, ah - 1.0, r - 0.5)
+        cr.set_line_width(1.0)
+        cr.stroke()
+        cr.restore()
         return False
 
     # ---------------- Tabs & Document Management ----------------
@@ -1311,27 +1328,46 @@ class NotepadWindow(Gtk.ApplicationWindow):
             })
         return {"active_idx": self.active_idx, "tabs": tabs_data}
 
-    def request_close_window(self):
+    def request_close_window(self, on_closed=None):
         if not self.is_maximized_state:
             w, h = self.get_size()
             self.config.set("window_width", w)
             self.config.set("window_height", h)
 
-        # If session restore is enabled, close directly without discarding unsaved session drafts
-        if self.config.get("startup_mode", "restore") == "restore":
+        # Session auto-restore applies only when 1 window is open (or on the final window closed).
+        # When multiple windows are open, closing any non-final window prompts for unsaved changes
+        # and clears/skips session restoration for those closed tabs.
+        sole_window = (self.app is None) or (len(self.app.notepad_windows) <= 1)
+        if sole_window and self.config.get("startup_mode", "restore") == "restore":
             if self.app:
-                self.app.persist_all_sessions()
+                self.app.persist_session_for(self)
+            else:
+                self.config.save_session([self.export_session_state()] if self.tabs else [])
             self.destroy()
+            if on_closed:
+                on_closed()
             return
 
         dirty = [t for t in self.tabs if t.modified]
         if not dirty:
+            if self.app:
+                self.app.clear_saved_session()
+            else:
+                self.config.save_session([])
             self.destroy()
+            if on_closed:
+                on_closed()
             return
 
         def _prompt_next(rem):
             if not rem:
+                if self.app:
+                    self.app.clear_saved_session()
+                else:
+                    self.config.save_session([])
                 self.destroy()
+                if on_closed:
+                    on_closed()
                 return
             d = rem.pop(0)
             if d in self.tabs:

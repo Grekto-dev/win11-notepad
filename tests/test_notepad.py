@@ -9,9 +9,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, Gio, Gtk
 
 from win11_notepad import config as cfg_mod
+from win11_notepad.app import NotepadApp
 from win11_notepad.config import AppConfig
 from win11_notepad.document import DocumentTab, detect_encoding_and_eol, encode_text
 from win11_notepad import markdown_engine as md
@@ -69,12 +70,13 @@ class TestMarkdownEngine(unittest.TestCase):
 class TestNotepadWindowUI(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self._old_dir, self._old_file = cfg_mod.CONFIG_DIR, cfg_mod.CONFIG_FILE
+        self._old_dir, self._old_file, self._old_sess = cfg_mod.CONFIG_DIR, cfg_mod.CONFIG_FILE, cfg_mod.SESSION_FILE
         cfg_mod.CONFIG_DIR = Path(self._tmp.name)
         cfg_mod.CONFIG_FILE = Path(self._tmp.name) / "settings.json"
+        cfg_mod.SESSION_FILE = Path(self._tmp.name) / "session.json"
 
     def tearDown(self):
-        cfg_mod.CONFIG_DIR, cfg_mod.CONFIG_FILE = self._old_dir, self._old_file
+        cfg_mod.CONFIG_DIR, cfg_mod.CONFIG_FILE, cfg_mod.SESSION_FILE = self._old_dir, self._old_file, self._old_sess
         self._tmp.cleanup()
 
     def _pump(self, n=10):
@@ -225,6 +227,103 @@ class TestNotepadWindowUI(unittest.TestCase):
         cfg2 = AppConfig()
         self.assertEqual(cfg2.get("language"), "en")
         self.assertFalse(cfg2.get("use_system_title_bar"))
+
+    def test_rounded_corners_alpha_mask(self):
+        import cairo
+        cfg = AppConfig()
+        cfg.data["use_system_title_bar"] = False
+        win = NotepadWindow(None, cfg)
+        win.present()
+        self._pump(15)
+
+        aw, ah = win.get_allocated_width(), win.get_allocated_height()
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, aw, ah)
+        cr = cairo.Context(surf)
+        win.draw(cr)
+        surf.flush()
+        data = surf.get_data()
+        stride = surf.get_stride()
+
+        def alpha_at(px, py):
+            return data[py * stride + px * 4 + 3]
+
+        # Corner (0, 0) outside radius 8 must be transparent; interior (16, 16) opaque
+        self.assertEqual(alpha_at(0, 0), 0)
+        self.assertEqual(alpha_at(aw - 1, 0), 0)
+        self.assertEqual(alpha_at(0, ah - 1), 0)
+        self.assertEqual(alpha_at(aw - 1, ah - 1), 0)
+        self.assertGreater(alpha_at(16, 16), 200)
+        self.assertGreater(alpha_at(aw - 17, ah - 17), 200)
+
+        win.destroy()
+        self._pump()
+
+    def test_single_vs_multi_window_session_restore(self):
+        flags = Gio.ApplicationFlags.NON_UNIQUE
+        app = NotepadApp(flags=flags, application_id="dev.cleanroom.Win11Notepad.TestOne")
+        app.register()
+        app.do_activate()
+        self._pump(10)
+        self.assertEqual(len(app.notepad_windows), 1)
+        w1 = app.notepad_windows[0]
+        w1.tabs[0].buf.set_text("Draft A")
+        w1.new_tab()
+        w1.tabs[1].buf.set_text("Draft B")
+        self.assertTrue(w1.tabs[0].modified)
+        self.assertTrue(w1.tabs[1].modified)
+
+        # Single window closes without save prompt and saves all tabs
+        w1.request_close_window()
+        self._pump(10)
+        self.assertEqual(len(app.notepad_windows), 0)
+
+        # Reopen app -> restores both unsaved tabs into window 1
+        app2 = NotepadApp(flags=flags, application_id="dev.cleanroom.Win11Notepad.TestTwo")
+        app2.register()
+        app2.do_activate()
+        self._pump(10)
+        self.assertEqual(len(app2.notepad_windows), 1)
+        w1 = app2.notepad_windows[0]
+        self.assertEqual([t.get_text() for t in w1.tabs], ["Draft A", "Draft B"])
+
+        # Opening a new autonomous window while restored window is open opens EMPTY
+        app2.do_activate()
+        self._pump(10)
+        self.assertEqual(len(app2.notepad_windows), 2)
+        w2 = app2.notepad_windows[1]
+        self.assertEqual([t.get_text() for t in w2.tabs], [""])
+        self.assertFalse(w2.tabs[0].modified)
+        w2.tabs[0].buf.set_text("Window 2 Keep")
+
+        # Closing 1 of 2 open windows prompts to save modified tabs and does NOT restore them
+        w1.request_close_window()
+        self._pump(10)
+        self.assertTrue(w1.dialog_mgr.is_open())
+        for _ in range(2):
+            self.assertTrue(w1.dialog_mgr.is_open())
+            card = w1.dialog_mgr._card_holder.get_children()[0]
+            footer = card.get_child().get_children()[1]
+            b_dont = footer.get_children()[1]
+            b_dont.clicked()
+            self._pump(10)
+        self.assertEqual(len(app2.notepad_windows), 1)
+        self.assertIs(app2.notepad_windows[0], w2)
+        self.assertEqual(app2.config.load_session(), [])
+
+        # Remaining single window goes back to auto-restore on close (no prompt!)
+        w2.request_close_window()
+        self._pump(10)
+        self.assertEqual(len(app2.notepad_windows), 0)
+
+        # Reopening restores ONLY w2
+        app3 = NotepadApp(flags=flags, application_id="dev.cleanroom.Win11Notepad.TestThree")
+        app3.register()
+        app3.do_activate()
+        self._pump(10)
+        self.assertEqual(len(app3.notepad_windows), 1)
+        self.assertEqual([t.get_text() for t in app3.notepad_windows[0].tabs], ["Window 2 Keep"])
+        app3.notepad_windows[0].destroy()
+        self._pump()
 
 
 if __name__ == "__main__":

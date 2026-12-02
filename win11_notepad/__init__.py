@@ -5,6 +5,6 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("PangoCairo", "1.0")
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 APP_ID = "dev.cleanroom.Win11Notepad"
 APP_TITLE = "Notepad"
