@@ -3,7 +3,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
-from .theme import ease_out_cubic, set_cairo_color, rounded_rect
+from .theme import ease_out_cubic, set_cairo_color, rounded_rect, soft_shadow
+from .entry import FluentEntry
 from .i18n import tr
 
 
@@ -28,23 +29,17 @@ class SmokeDialogOverlay(Gtk.DrawingArea):
         choices is a list of (id, label); the first one is the accent button. Escape,
         another dialog or closing the window answer "cancel".
         """
-        card, body, footer = _make_card_container(lambda: palette, width=440)
-        body.pack_start(_title_lbl(title, palette), False, False, 0)
+        card, body, footer = _make_card_container(lambda: palette)
+        _add_title(body, title, palette)
         body.pack_start(_body_lbl(message, palette), False, False, 0)
         loop = GLib.MainLoop()
         answer = ["cancel"]
 
-        def choose(_btn, cid):
+        def choose(cid):
             answer[0] = cid
             self.dismiss()
 
-        buttons = []
-        for i, (cid, label) in enumerate(choices):
-            b = Gtk.Button(label=label)
-            b.get_style_context().add_class("np-btn-sec" if i else "np-btn-accent")
-            b.connect("clicked", choose, cid)
-            footer.pack_start(b, True, True, 0)
-            buttons.append(b)
+        buttons = _add_buttons(footer, *((label, lambda cid=cid: choose(cid)) for cid, label in choices))
         self.show_dialog(win_overlay, card)
         self._on_dismiss = loop.quit
         buttons[0].grab_focus()
@@ -70,6 +65,7 @@ class SmokeDialogOverlay(Gtk.DrawingArea):
         self._card_holder.set_halign(Gtk.Align.CENTER)
         self._card_holder.set_valign(Gtk.Align.CENTER)
         self._card_holder.add(card_widget)
+        self._card_holder.connect("size-allocate", lambda *_: self._smoke.queue_draw())
         self._host.add_overlay(self._card_holder)
 
         self._active_card = self._host
@@ -127,23 +123,31 @@ class SmokeDialogOverlay(Gtk.DrawingArea):
         r, g, b, a = p["smoke"]
         cr.set_source_rgba(r, g, b, a * self._anim_t)
         cr.paint()
+        card = self._card_holder.get_allocation()
+        # The overlay gives the card its own window, so its allocation starts at 0, 0
+        pos = self._card_holder.translate_coordinates(widget, 0, 0)
+        if card.width > 1 and pos:
+            soft_shadow(cr, *pos, card.width, card.height, 8.0, p["is_dark"], size=24, alpha=self._anim_t)
         return False
 
 
-def _make_card_container(get_palette_fn, width: int = 360):
-    """Build a rounded WinUI ContentDialog card with top body and darker footer."""
+def _make_card_container(get_palette_fn, width: int = 322):
+    """Build a WinUI ContentDialog card: body, separator and darker footer.
+
+    The card is width pixels wide or as wide as its text needs.
+    """
     outer = Gtk.EventBox()
     outer.set_size_request(width, -1)
 
-    vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     outer.add(vbox)
 
-    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    body.set_border_width(24)
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    body.set_border_width(25)
     vbox.pack_start(body, True, True, 0)
 
-    footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    footer.set_border_width(18)
+    footer = Gtk.Box(spacing=8)
+    footer.set_border_width(25)
     footer.set_homogeneous(True)
     vbox.pack_start(footer, False, False, 0)
 
@@ -151,14 +155,7 @@ def _make_card_container(get_palette_fn, width: int = 360):
         p = get_palette_fn()
         w = widget.get_allocated_width()
         h = widget.get_allocated_height()
-        fa = footer.get_allocation()
-        fh = max(62, fa.height)
-
-        # Shadow
-        for s in (8, 5, 2):
-            cr.set_source_rgba(0, 0, 0, 0.14 if p["is_dark"] else 0.06)
-            rounded_rect(cr, -s * 0.4, s * 0.5, w + s * 0.8, h + s * 0.5, 9.0)
-            cr.fill()
+        fh = footer.get_allocated_height() + 2 * footer.get_border_width()
 
         cr.save()
         rounded_rect(cr, 0, 0, w, h, 8.0)
@@ -169,13 +166,13 @@ def _make_card_container(get_palette_fn, width: int = 360):
         set_cairo_color(cr, p["dialog_footer"])
         cr.rectangle(0, h - fh, w, fh)
         cr.fill()
-        set_cairo_color(cr, p["menu_sep"])
+        set_cairo_color(cr, p["dialog_sep"])
         cr.rectangle(0, h - fh, w, 1.0)
         cr.fill()
         cr.restore()
 
         set_cairo_color(cr, p["dialog_border"])
-        rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 8.0)
+        rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 7.5)
         cr.set_line_width(1.0)
         cr.stroke()
         return False
@@ -184,122 +181,99 @@ def _make_card_container(get_palette_fn, width: int = 360):
     return outer, body, footer
 
 
-def _title_lbl(text: str, palette: dict):
-    lbl = Gtk.Label()
-    lbl.set_xalign(0.0)
-    lbl.set_markup(f"<span size='15000' weight='semibold' foreground='{palette['text_primary']}'>{GLib.markup_escape_text(text)}</span>")
+def _label(text: str, color: str, font: str) -> Gtk.Label:
+    lbl = Gtk.Label(xalign=0.0)
+    lbl.set_markup(f"<span font_desc='Segoe UI Variable {font}' foreground='{color}'>{GLib.markup_escape_text(text)}</span>")
     return lbl
 
 
-def _body_lbl(text: str, palette: dict):
-    lbl = Gtk.Label(label=text)
-    lbl.set_xalign(0.0)
+def _add_title(body: Gtk.Box, text: str, palette: dict):
+    lbl = _label(text, palette["text_primary"], "SemiBold 20px")
+    lbl.set_margin_bottom(10)
+    body.pack_start(lbl, False, False, 0)
+
+
+def _body_lbl(text: str, palette: dict) -> Gtk.Label:
+    lbl = _label(text, palette["text_primary"], "14px")
     lbl.set_line_wrap(True)
-    lbl.set_max_width_chars(46)
-    lbl.set_markup(f"<span size='10500' foreground='{palette['text_secondary']}'>{GLib.markup_escape_text(text)}</span>")
+    lbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    lbl.set_max_width_chars(62)
     return lbl
+
+
+def _add_field(body: Gtk.Box, palette: dict, label: str, placeholder: str = "", text: str = "", first: bool = True) -> Gtk.Entry:
+    lbl = _body_lbl(label, palette)
+    lbl.set_margin_bottom(8)
+    if not first:
+        lbl.set_margin_top(11)
+    body.pack_start(lbl, False, False, 0)
+    box = FluentEntry(lambda: palette, placeholder, text)
+    body.pack_start(box, False, False, 0)
+    return box.entry
+
+
+def _add_buttons(footer: Gtk.Box, *buttons) -> list:
+    """buttons are (label, callback); the first one is the accent button."""
+    made = []
+    for i, (label, callback) in enumerate(buttons):
+        b = Gtk.Button(label=label)
+        b.get_style_context().add_class("np-btn-sec" if i else "np-btn-accent")
+        b.connect("clicked", lambda _b, cb=callback: cb())
+        footer.pack_start(b, True, True, 0)
+        made.append(b)
+    return made
 
 
 def show_save_prompt(overlay_mgr: SmokeDialogOverlay, win_overlay: Gtk.Overlay, palette: dict, filename: str, on_choice, lang: str = "en"):
     """Show 'Do you want to save changes to <filename>?' ContentDialog."""
-    card, body, footer = _make_card_container(lambda: palette, width=380)
-    body.pack_start(_title_lbl(tr(lang, "app_title"), palette), False, False, 0)
+    card, body, footer = _make_card_container(lambda: palette)
+    _add_title(body, tr(lang, "app_title"), palette)
     body.pack_start(_body_lbl(tr(lang, "save_prompt", filename=filename), palette), False, False, 0)
 
     def choose(res):
         overlay_mgr.dismiss()
         on_choice(res)
 
-    b_save = Gtk.Button(label=tr(lang, "save"))
-    b_save.get_style_context().add_class("np-btn-accent")
-    b_save.connect("clicked", lambda *_: choose("save"))
-
-    b_dont = Gtk.Button(label=tr(lang, "dont_save"))
-    b_dont.get_style_context().add_class("np-btn-sec")
-    b_dont.connect("clicked", lambda *_: choose("discard"))
-
-    b_cancel = Gtk.Button(label=tr(lang, "cancel"))
-    b_cancel.get_style_context().add_class("np-btn-sec")
-    b_cancel.connect("clicked", lambda *_: choose("cancel"))
-
-    footer.pack_start(b_save, True, True, 0)
-    footer.pack_start(b_dont, True, True, 0)
-    footer.pack_start(b_cancel, True, True, 0)
-
+    b_save, _, _ = _add_buttons(
+        footer,
+        (tr(lang, "save"), lambda: choose("save")),
+        (tr(lang, "dont_save"), lambda: choose("discard")),
+        (tr(lang, "cancel"), lambda: choose("cancel")),
+    )
     overlay_mgr.show_dialog(win_overlay, card, on_esc=lambda: on_choice("cancel"))
     b_save.grab_focus()
 
 
 def show_goto_dialog(overlay_mgr: SmokeDialogOverlay, win_overlay: Gtk.Overlay, palette: dict, cur_line: int, max_line: int, on_goto, lang: str = "en"):
-    card, body, footer = _make_card_container(lambda: palette, width=350)
-    body.pack_start(_title_lbl(tr(lang, "goto_title"), palette), False, False, 0)
-    body.pack_start(_body_lbl(tr(lang, "line_number"), palette), False, False, 0)
+    card, body, footer = _make_card_container(lambda: palette, width=362)
+    _add_title(body, tr(lang, "goto_title"), palette)
+    entry = _add_field(body, palette, tr(lang, "line_number"), text=str(cur_line))
 
-    entry = Gtk.Entry()
-    entry.set_text(str(cur_line))
-    entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, "edit-clear-symbolic")
-    entry.connect("icon-press", lambda e, *_: e.set_text(""))
-    entry.get_style_context().add_class("np-entry")
-    body.pack_start(entry, False, False, 0)
-
-    err_lbl = Gtk.Label()
-    err_lbl.set_xalign(0.0)
+    err_lbl = _label(tr(lang, "goto_err", max_line=max_line), "#ff99a4" if palette["is_dark"] else "#c42b1c", "12px")
+    err_lbl.set_margin_top(8)
+    err_lbl.set_no_show_all(True)   # takes no room until it is needed
     body.pack_start(err_lbl, False, False, 0)
 
     def submit(*_):
         txt = entry.get_text().strip()
-        try:
-            n = int(txt)
-            if 1 <= n <= max_line:
-                overlay_mgr.dismiss()
-                on_goto(n)
-                return
-        except ValueError:
-            pass
-        err_lbl.set_markup(f"<span size='9500' foreground='#ff6b6b'>{GLib.markup_escape_text(tr(lang, 'goto_err', max_line=max_line))}</span>")
+        if txt.isdecimal() and 1 <= int(txt) <= max_line:
+            overlay_mgr.dismiss()
+            on_goto(int(txt))
+        else:
+            err_lbl.show()
 
     entry.connect("activate", submit)
-    b_ok = Gtk.Button(label=tr(lang, "go_to"))
-    b_ok.get_style_context().add_class("np-btn-accent")
-    b_ok.connect("clicked", submit)
-
-    b_cancel = Gtk.Button(label=tr(lang, "cancel"))
-    b_cancel.get_style_context().add_class("np-btn-sec")
-    b_cancel.connect("clicked", lambda *_: overlay_mgr.dismiss())
-
-    footer.pack_start(b_ok, True, True, 0)
-    footer.pack_start(b_cancel, True, True, 0)
-
+    _add_buttons(footer, (tr(lang, "go_to"), submit), (tr(lang, "cancel"), overlay_mgr.dismiss))
     overlay_mgr.show_dialog(win_overlay, card)
     entry.grab_focus()
     entry.select_region(0, -1)
 
 
 def show_link_dialog(overlay_mgr: SmokeDialogOverlay, win_overlay: Gtk.Overlay, palette: dict, initial_text: str, on_insert, lang: str = "en"):
-    card, body, footer = _make_card_container(lambda: palette, width=370)
-    body.pack_start(_title_lbl(tr(lang, "link_title"), palette), False, False, 0)
-    body.pack_start(_body_lbl(tr(lang, "display_text"), palette), False, False, 0)
-
-    e_text = Gtk.Entry()
-    e_text.set_placeholder_text(tr(lang, "link_text_ph"))
-    e_text.set_text(initial_text)
-    e_text.get_style_context().add_class("np-entry")
-    body.pack_start(e_text, False, False, 0)
-
-    body.pack_start(_body_lbl(tr(lang, "address"), palette), False, False, 0)
-    e_url = Gtk.Entry()
-    e_url.set_placeholder_text(tr(lang, "link_url_ph"))
-    e_url.get_style_context().add_class("np-entry")
-    body.pack_start(e_url, False, False, 0)
-
-    b_ok = Gtk.Button(label=tr(lang, "insert"))
-    b_ok.get_style_context().add_class("np-btn-accent")
-    b_ok.set_sensitive(False)
-
-    def _changed(*_):
-        b_ok.set_sensitive(bool(e_url.get_text().strip()))
-
-    e_url.connect("changed", _changed)
+    card, body, footer = _make_card_container(lambda: palette, width=330)
+    _add_title(body, tr(lang, "link_title"), palette)
+    e_text = _add_field(body, palette, tr(lang, "display_text"), tr(lang, "link_text_ph"), initial_text)
+    e_url = _add_field(body, palette, tr(lang, "address"), tr(lang, "link_url_ph"), first=False)
 
     def submit(*_):
         url = e_url.get_text().strip()
@@ -308,69 +282,42 @@ def show_link_dialog(overlay_mgr: SmokeDialogOverlay, win_overlay: Gtk.Overlay, 
             overlay_mgr.dismiss()
             on_insert(txt, url)
 
+    b_ok, _ = _add_buttons(footer, (tr(lang, "insert"), submit), (tr(lang, "cancel"), overlay_mgr.dismiss))
+    b_ok.set_sensitive(False)
+    e_url.connect("changed", lambda *_: b_ok.set_sensitive(bool(e_url.get_text().strip())))
     e_url.connect("activate", submit)
-    b_ok.connect("clicked", submit)
-
-    b_cancel = Gtk.Button(label=tr(lang, "cancel"))
-    b_cancel.get_style_context().add_class("np-btn-sec")
-    b_cancel.connect("clicked", lambda *_: overlay_mgr.dismiss())
-
-    footer.pack_start(b_ok, True, True, 0)
-    footer.pack_start(b_cancel, True, True, 0)
-
     overlay_mgr.show_dialog(win_overlay, card)
     (e_url if initial_text else e_text).grab_focus()
 
 
 def show_table_dialog(overlay_mgr: SmokeDialogOverlay, win_overlay: Gtk.Overlay, palette: dict, on_insert, lang: str = "en"):
-    card, body, footer = _make_card_container(lambda: palette, width=340)
-    body.pack_start(_title_lbl(tr(lang, "insert_table"), palette), False, False, 0)
+    card, body, footer = _make_card_container(lambda: palette)
+    _add_title(body, tr(lang, "insert_table"), palette)
+    e_cols = _add_field(body, palette, tr(lang, "num_cols"), text="1")
+    e_rows = _add_field(body, palette, tr(lang, "num_rows"), text="1", first=False)
 
-    body.pack_start(_body_lbl(tr(lang, "num_cols"), palette), False, False, 0)
-    e_cols = Gtk.Entry()
-    e_cols.set_text("3")
-    e_cols.get_style_context().add_class("np-entry")
-    body.pack_start(e_cols, False, False, 0)
-
-    body.pack_start(_body_lbl(tr(lang, "num_rows"), palette), False, False, 0)
-    e_rows = Gtk.Entry()
-    e_rows.set_text("2")
-    e_rows.get_style_context().add_class("np-entry")
-    body.pack_start(e_rows, False, False, 0)
+    def number(entry, limit):
+        txt = entry.get_text().strip()
+        return max(1, min(limit, int(txt))) if txt.isdecimal() else 1
 
     def submit(*_):
-        try:
-            c = max(1, min(20, int(e_cols.get_text().strip())))
-            r = max(1, min(50, int(e_rows.get_text().strip())))
-        except ValueError:
-            c, r = 3, 2
+        cols, rows = number(e_cols, 20), number(e_rows, 50)
         overlay_mgr.dismiss()
-        on_insert(c, r)
+        on_insert(cols, rows)
 
-    b_ok = Gtk.Button(label=tr(lang, "insert"))
-    b_ok.get_style_context().add_class("np-btn-accent")
-    b_ok.connect("clicked", submit)
-
-    b_cancel = Gtk.Button(label=tr(lang, "cancel"))
-    b_cancel.get_style_context().add_class("np-btn-sec")
-    b_cancel.connect("clicked", lambda *_: overlay_mgr.dismiss())
-
-    footer.pack_start(b_ok, True, True, 0)
-    footer.pack_start(b_cancel, True, True, 0)
-
+    e_cols.connect("activate", submit)
+    e_rows.connect("activate", submit)
+    _add_buttons(footer, (tr(lang, "insert"), submit), (tr(lang, "cancel"), overlay_mgr.dismiss))
     overlay_mgr.show_dialog(win_overlay, card)
     e_cols.grab_focus()
     e_cols.select_region(0, -1)
 
 
 def show_info_dialog(overlay_mgr: SmokeDialogOverlay, win_overlay: Gtk.Overlay, palette: dict, title: str, message: str, lang: str = "en"):
-    card, body, footer = _make_card_container(lambda: palette, width=400)
-    body.pack_start(_title_lbl(title, palette), False, False, 0)
+    card, body, footer = _make_card_container(lambda: palette)
+    _add_title(body, title, palette)
     body.pack_start(_body_lbl(message, palette), False, False, 0)
-    b_ok = Gtk.Button(label=tr(lang, "ok"))
-    b_ok.get_style_context().add_class("np-btn-accent")
-    b_ok.connect("clicked", lambda *_: overlay_mgr.dismiss())
-    footer.pack_start(b_ok, True, True, 0)
+    b_ok, = _add_buttons(footer, (tr(lang, "ok"), overlay_mgr.dismiss))
     overlay_mgr.show_dialog(win_overlay, card)
     b_ok.grab_focus()
 

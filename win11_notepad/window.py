@@ -57,6 +57,7 @@ from .menubar import Win11MenuBar
 from .statusbar import Win11StatusBar
 from .scrollbar import Win11ScrollOverlay
 from .menus import Win11PopupMenu, MenuItemSpec
+from .editor import EditorView, font_extra_leading
 from .findbar import FindReplaceBar
 from .resize import ResizeFrame
 from .settings_view import SettingsView, normalize_style_key
@@ -140,11 +141,11 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.editor_overlay = Gtk.Overlay()
         self.editor_page.pack_start(self.editor_overlay, True, True, 0)
 
-        self.text_view = Gtk.TextView()
+        self.text_view = EditorView(lambda: self.palette)
         self.text_view.get_style_context().add_class("np-editor")
         self.text_view.set_left_margin(16)
         self.text_view.set_right_margin(16)
-        self.text_view.set_top_margin(14)
+        self.text_view.set_top_margin(16)
         self.text_view.set_bottom_margin(14)
         self.text_view.connect("button-press-event", self._on_editor_button_press)
         self.text_view.connect("scroll-event", self._on_editor_scroll)
@@ -201,6 +202,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.statusbar.queue_draw()
         self.scroll_container._redraw()
         self.settings_view.refresh_theme()
+        self.apply_editor_font_and_wrap()
         self.queue_draw()
 
     def set_language(self, lang: str):
@@ -275,6 +277,11 @@ class NotepadWindow(Gtk.ApplicationWindow):
         if st_key in ("italic", "bold_italic"):
             fd.set_style(Pango.Style.ITALIC)
         self.text_view.override_font(fd)
+        context = self.text_view.get_pango_context()
+        extra = font_extra_leading(context.get_metrics(fd, None))
+        self.text_view.set_pixels_above_lines(extra)
+        self.text_view.set_pixels_inside_wrap(extra)
+        doc.style_tags(self.palette, fd, context, self.text_view.get_left_margin())
         self.text_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR if doc.word_wrap else Gtk.WrapMode.NONE)
         self.statusbar.queue_draw()
         self.menubar.queue_draw()
@@ -303,6 +310,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.is_maximized_state = bool(event.new_window_state & Gdk.WindowState.MAXIMIZED)
         if self.config.get("window_maximized") != self.is_maximized_state:
             self.config.set("window_maximized", self.is_maximized_state)
+        self.tabbar.set_compact(self.is_maximized_state and not self.use_system_title_bar)
         self._update_resize_frame()
         self.tabbar.queue_draw()
         self.queue_draw()
@@ -338,7 +346,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
         cr.fill()
 
         cr.set_operator(cairo.OPERATOR_OVER)
-        set_cairo_color(cr, p["win_border"] if self.is_active() else p["win_border_inactive"])
+        set_cairo_color(cr, p["win_border"] if self.looks_active else p["win_border_inactive"])
         rounded_rect(cr, 0.5, 0.5, aw - 1.0, ah - 1.0, r - 0.5)
         cr.set_line_width(1.0)
         cr.stroke()
@@ -597,8 +605,14 @@ class NotepadWindow(Gtk.ApplicationWindow):
         return self
 
     # ---------------- Changes made by other programs ----------------
+    @property
+    def looks_active(self) -> bool:
+        """The window keeps its active look while one of its menus holds the focus."""
+        return self.is_active() or self._active_menu is not None
+
     def _on_active_changed(self, *_):
-        self.tabbar.queue_draw()
+        for bar in (self.tabbar, self.menubar, self.statusbar):
+            bar.queue_draw()
         self.queue_draw()
         self.queue_external_check()
 
@@ -927,9 +941,10 @@ class NotepadWindow(Gtk.ApplicationWindow):
             if hit:
                 iid, ix, iy, iw, ih, _ = hit
                 if iid in self.DROPDOWN_MENUS and iid != self._active_menu_id:
-                    self.on_menubar_action(iid, (ix, iy + ih), getattr(self.menubar, "_overflow_ids", []))
+                    self.on_menubar_action(iid, (ix, iy + ih, iw), self.menubar._overflow_ids)
 
-    def _popup_menu(self, anchor_xy, items, min_width=220, top_actions=None, table_grid_cb=None, menu_id=None):
+    def _popup_menu(self, anchor_xy, items, min_width=96, top_actions=None, table_grid_cb=None, menu_id=None,
+                    item_height=0, center=False, above=False, shortcuts_left=False):
         if self._active_menu:
             self._active_menu.close_menu(notify_parent=False)
         wx, wy = self.get_position()
@@ -939,6 +954,8 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.menubar.set_open_item(menu_id)
 
         def _closed():
+            if self._active_menu is not m:
+                return
             self._active_menu = None
             self._active_menu_id = None
             self.menubar.set_open_item(None)
@@ -948,15 +965,17 @@ class NotepadWindow(Gtk.ApplicationWindow):
             min_width=min_width, top_actions=top_actions,
             table_grid_cb=table_grid_cb, on_close_cb=_closed,
             on_outside_motion=self._on_menu_outside_motion if menu_id in self.DROPDOWN_MENUS else None,
-            lang=self.lang,
+            lang=self.lang, item_height=item_height, shortcuts_left=shortcuts_left,
         )
         self._active_menu = m
-        m.show_at(rx, ry)
+        m.show_at(rx, ry, center=center, above=above)
 
     def on_menubar_action(self, iid: str, anchor, overflow_ids: list):
         doc = self.current_doc()
         lang = self.lang
-        ax, ay = anchor[0], Win11TabBar.HEIGHT + anchor[1]
+        ax, ay = anchor[0], self.tabbar.height + anchor[1]
+        # Toolbar menus open centered below their button
+        mid = (ax + (anchor[2] if len(anchor) > 2 else 0) / 2, ay + 4)
 
         if iid == "arquivo":
             rec_files = self.config.get("recent_files", [])
@@ -985,7 +1004,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 MenuItemSpec(tr(lang, "close_window"), "Ctrl+Shift+W", self.request_close_window),
                 MenuItemSpec(tr(lang, "exit"), callback=lambda: self.app.quit_all() if self.app else self.request_close_window()),
             ]
-            self._popup_menu((ax, ay), items, min_width=245, menu_id="arquivo")
+            self._popup_menu((ax, ay), items, menu_id="arquivo", shortcuts_left=True)
 
         elif iid == "editar":
             has_sel = bool(doc and doc.buf.get_has_selection())
@@ -999,9 +1018,9 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 MenuItemSpec(tr(lang, "paste"), "Ctrl+V", lambda: self.text_view.emit("paste-clipboard")),
                 MenuItemSpec(tr(lang, "delete"), "Del", lambda: doc.buf.delete_selection(True, True) if doc else None, enabled=has_sel),
                 MenuItemSpec(separator=True),
-                MenuItemSpec(tr(lang, "clear_fmt"), tr(lang, "ctrl_space"), lambda: md.clear_formatting(doc) if doc else None, enabled=has_txt),
-                MenuItemSpec(separator=True),
+                MenuItemSpec(tr(lang, "clear_fmt"), callback=lambda: md.clear_formatting(doc) if doc else None, enabled=has_txt),
                 MenuItemSpec(tr(lang, "search_web"), "Ctrl+E", self._search_web, enabled=has_sel),
+                MenuItemSpec(separator=True),
                 MenuItemSpec(tr(lang, "find"), "Ctrl+F", lambda: self.findbar.open_bar(False), enabled=has_txt),
                 MenuItemSpec(tr(lang, "find_next"), "F3", self.findbar.find_next, enabled=has_txt),
                 MenuItemSpec(tr(lang, "find_prev"), "Shift+F3", self.findbar.find_prev, enabled=has_txt),
@@ -1013,18 +1032,18 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 MenuItemSpec(separator=True),
                 MenuItemSpec(tr(lang, "font"), callback=self.open_settings),
             ]
-            self._popup_menu((ax, ay), items, min_width=245, menu_id="editar")
+            self._popup_menu((ax, ay), items, menu_id="editar")
 
         elif iid == "exibir":
             zoom_sub = [
-                MenuItemSpec(tr(lang, "zoom_in"), "Ctrl++", lambda: self._zoom_step(10)),
-                MenuItemSpec(tr(lang, "zoom_out"), "Ctrl+-", lambda: self._zoom_step(-10)),
+                MenuItemSpec(tr(lang, "zoom_in"), tr(lang, "ctrl_plus"), lambda: self._zoom_step(10)),
+                MenuItemSpec(tr(lang, "zoom_out"), tr(lang, "ctrl_minus"), lambda: self._zoom_step(-10)),
                 MenuItemSpec(tr(lang, "zoom_restore"), "Ctrl+0", lambda: self._zoom_step(absolute=100)),
             ]
             is_md = bool(doc and doc.mode != "plain")
             md_sub = [
-                MenuItemSpec(f"AA  {tr(lang, 'formatted')}", radio_selected=(doc and doc.mode == "markdown_formatted"), callback=lambda: self._toggle_markdown_mode("markdown_formatted")),
-                MenuItemSpec(f"M↓  {tr(lang, 'markdown_syntax_short')}", radio_selected=(doc and doc.mode == "markdown_syntax"), callback=lambda: self._toggle_markdown_mode("markdown_syntax")),
+                MenuItemSpec(tr(lang, "formatted"), icon_fn=icons.draw_formatted_view_glyph, radio_selected=(doc and doc.mode == "markdown_formatted"), callback=lambda: self._toggle_markdown_mode("markdown_formatted")),
+                MenuItemSpec(tr(lang, "markdown_syntax_short"), icon_fn=icons.draw_syntax_view_glyph, radio_selected=(doc and doc.mode == "markdown_syntax"), callback=lambda: self._toggle_markdown_mode("markdown_syntax")),
             ]
             items = [
                 MenuItemSpec(tr(lang, "zoom"), submenu=zoom_sub),
@@ -1032,25 +1051,26 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 MenuItemSpec(tr(lang, "word_wrap"), checked=bool(doc and doc.word_wrap), callback=self._toggle_word_wrap),
                 MenuItemSpec(tr(lang, "markdown"), submenu=md_sub, enabled=is_md),
             ]
-            self._popup_menu((ax, ay), items, min_width=235, menu_id="exibir")
+            self._popup_menu((ax, ay), items, menu_id="exibir")
 
         elif iid == "headings":
             cur_h = self.get_formatting_states().get("heading", "body")
             items = [
-                MenuItemSpec(tr(lang, key), radio_selected=(cur_h == key), font_size=fsize, font_bold=(key != "body"),
+                MenuItemSpec(tr(lang, key), radio_selected=(cur_h == key), font_size=fsize, height=row_h,
                              callback=lambda k=key: (md.apply_heading(doc, k), self.apply_editor_font_and_wrap()))
-                for key, _, fsize in md.HEADING_LABELS
+                for key, fsize, row_h in md.HEADING_MENU
             ]
-            self._popup_menu((ax, ay), items, min_width=165, menu_id="headings")
+            self._popup_menu(mid, items, min_width=180, menu_id="headings", center=True)
 
         elif iid == "lists":
+            in_list = bool(doc) and md.is_list_line(doc)
             items = [
                 MenuItemSpec(tr(lang, "bulleted_list"), callback=lambda: (md.toggle_list(doc, False), self.apply_editor_font_and_wrap())),
                 MenuItemSpec(tr(lang, "numbered_list"), callback=lambda: (md.toggle_list(doc, True), self.apply_editor_font_and_wrap())),
-                MenuItemSpec(tr(lang, "increase_indent"), callback=lambda: md.indent_line(doc, True)),
-                MenuItemSpec(tr(lang, "decrease_indent"), callback=lambda: md.indent_line(doc, False)),
+                MenuItemSpec(tr(lang, "increase_indent"), callback=lambda: md.indent_line(doc, True), enabled=in_list),
+                MenuItemSpec(tr(lang, "decrease_indent"), callback=lambda: md.indent_line(doc, False), enabled=in_list),
             ]
-            self._popup_menu((ax, ay), items, min_width=205, menu_id="lists")
+            self._popup_menu(mid, items, min_width=180, menu_id="lists", item_height=38, center=True)
 
         elif iid == "bold":
             if doc:
@@ -1068,10 +1088,10 @@ class NotepadWindow(Gtk.ApplicationWindow):
             self._open_link()
         elif iid == "table":
             items = [
-                MenuItemSpec(tr(lang, "insert_table_dots"), callback=self._open_table_dialog),
+                MenuItemSpec(tr(lang, "insert_table"), callback=self._open_table_dialog),
             ]
             self._popup_menu(
-                (ax, ay), items, min_width=195,
+                mid, items, center=True,
                 table_grid_cb=lambda c, r: (md.insert_table_markdown(doc, c, r, col_word=tr(lang, "col_word")), self.apply_editor_font_and_wrap()) if doc else None,
                 menu_id="table",
             )
@@ -1090,7 +1110,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 "table": MenuItemSpec(tr(lang, "table"), callback=self._open_table_dialog),
                 "clearfmt": MenuItemSpec(tr(lang, "clear_fmt"), tr(lang, "ctrl_space"), lambda: self.on_menubar_action("clearfmt", anchor, [])),
             }
-            self._popup_menu((ax, ay), [map_items[k] for k in overflow_ids if k in map_items], min_width=210, menu_id="overflow")
+            self._popup_menu(mid, [map_items[k] for k in overflow_ids if k in map_items], menu_id="overflow", center=True)
         elif iid == "writing":
             items = [
                 MenuItemSpec(tr(lang, "uppercase"), callback=lambda: self._transform_selection(str.upper)),
@@ -1100,7 +1120,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 MenuItemSpec(tr(lang, "remove_extra_spaces"), callback=lambda: self._transform_selection(lambda s: " ".join(s.split()))),
                 MenuItemSpec(tr(lang, "sort_lines"), callback=lambda: self._transform_selection(lambda s: "\n".join(sorted(s.splitlines())))),
             ]
-            self._popup_menu((ax - 150, ay), items, min_width=215, menu_id="writing")
+            self._popup_menu(mid, items, menu_id="writing", center=True)
         elif iid == "whatsnew":
             show_info_dialog(
                 self.dialog_mgr, self.root_overlay, self.palette,
@@ -1114,7 +1134,8 @@ class NotepadWindow(Gtk.ApplicationWindow):
         if not doc:
             return
         lang = self.lang
-        ah = self.get_allocated_height()
+        # Menus open right above the status bar
+        top = (sx, self.get_allocated_height() - self.statusbar.HEIGHT - 4)
         if sid == "lncol":
             self._open_goto()
         elif sid == "format":
@@ -1130,19 +1151,19 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 MenuItemSpec(f"{tr(lang, 'zoom_out')} (-10%)", "Ctrl+-", lambda: self._zoom_step(-10)),
                 MenuItemSpec("100%", "Ctrl+0", lambda: self._zoom_step(absolute=100)),
             ]
-            self._popup_menu((sx, ah - 135), items, min_width=190)
+            self._popup_menu(top, items, above=True)
         elif sid == "eol":
             items = [
                 MenuItemSpec(lbl, radio_selected=(doc.line_ending == k), callback=lambda k=k: self._set_eol(k))
                 for k, (lbl, _) in LINE_ENDINGS.items()
             ]
-            self._popup_menu((sx, ah - 135), items, min_width=175)
+            self._popup_menu(top, items, above=True)
         elif sid == "enc":
             items = [
                 MenuItemSpec(get_encoding_label(ename, lang), radio_selected=(doc.encoding == ename), callback=lambda en=ename: self._set_encoding(en))
                 for ename, _, _ in ENCODINGS
             ]
-            self._popup_menu((sx - 40, ah - 195), items, min_width=170)
+            self._popup_menu(top, items, above=True)
 
     def _set_eol(self, k: str):
         doc = self.current_doc()
@@ -1160,11 +1181,12 @@ class NotepadWindow(Gtk.ApplicationWindow):
         lang = self.lang
         items = [
             MenuItemSpec(tr(lang, "new_tab"), "Ctrl+N", lambda: self.new_tab("plain")),
+            MenuItemSpec(separator=True),
             MenuItemSpec(tr(lang, "close_tab"), "Ctrl+W", lambda: self.close_tab(idx)),
             MenuItemSpec(tr(lang, "close_other_tabs"), callback=lambda: self.close_other_tabs(idx), enabled=len(self.tabs) > 1),
             MenuItemSpec(tr(lang, "close_right_tabs"), callback=lambda: self.close_right_tabs(idx), enabled=idx < len(self.tabs) - 1),
         ]
-        self._popup_menu((event.x, event.y + 8), items, min_width=215)
+        self._popup_menu((event.x, event.y), items, min_width=280)
 
     def _on_editor_button_press(self, tv, event):
         if event.button == 3:
@@ -1176,18 +1198,19 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 MenuItemSpec(tr(lang, "cut"), icon_fn=icons.draw_scissors_glyph, enabled=has_sel, callback=lambda: self.text_view.emit("cut-clipboard")),
                 MenuItemSpec(tr(lang, "copy"), icon_fn=icons.draw_copy_glyph, enabled=has_sel, callback=lambda: self.text_view.emit("copy-clipboard")),
                 MenuItemSpec(tr(lang, "paste"), icon_fn=icons.draw_paste_glyph, callback=lambda: self.text_view.emit("paste-clipboard")),
+                MenuItemSpec(tr(lang, "select_all"), icon_fn=icons.draw_select_all_glyph, callback=lambda: doc.buf.select_range(doc.buf.get_start_iter(), doc.buf.get_end_iter()) if doc else None),
                 MenuItemSpec(tr(lang, "delete"), icon_fn=icons.draw_trash_glyph, enabled=has_sel, callback=lambda: doc.buf.delete_selection(True, True) if doc else None),
             ]
             items = [
-                MenuItemSpec(tr(lang, "undo"), "Ctrl+Z", lambda: doc.undo_mgr.undo() if doc else None, enabled=can_undo),
-                MenuItemSpec(tr(lang, "insert_table"), callback=self._open_table_dialog),
-                MenuItemSpec(tr(lang, "search_web"), "Ctrl+E", self._search_web, enabled=has_sel),
+                MenuItemSpec(tr(lang, "undo"), icon_fn=icons.draw_undo_glyph, callback=lambda: doc.undo_mgr.undo() if doc else None, enabled=can_undo),
+                MenuItemSpec(tr(lang, "insert_table"), icon_fn=icons.draw_table_glyph, callback=self._open_table_dialog),
                 MenuItemSpec(separator=True),
-                MenuItemSpec(tr(lang, "select_all"), "Ctrl+A", lambda: doc.buf.select_range(doc.buf.get_start_iter(), doc.buf.get_end_iter()) if doc else None),
-                MenuItemSpec(tr(lang, "time_date"), "F5", self._insert_datetime),
+                MenuItemSpec(tr(lang, "search_web"), icon_fn=icons.draw_search_glyph, callback=self._search_web, enabled=has_sel),
+                MenuItemSpec(separator=True),
+                MenuItemSpec(tr(lang, "time_date"), icon_fn=icons.draw_clock_glyph, callback=self._insert_datetime),
             ]
             wx, wy = self.get_position()
-            self._popup_menu((event.x_root - wx, event.y_root - wy), items, min_width=235, top_actions=top_actions)
+            self._popup_menu((event.x_root - wx, event.y_root - wy), items, top_actions=top_actions, item_height=40)
             return True
         return False
 

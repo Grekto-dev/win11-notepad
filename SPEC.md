@@ -7,27 +7,29 @@ Measured directly from `Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe
 - **Window corner radius**: 8 px, 1 px outer border (`#383838` / `#555555` dark, `#c8c8c8` light).
 - **Vertical structure**:
   1. **Title bar / Tab strip**: height **41 px** (y=0..40 relative to window).
-     - Top margin above active tab: **10 px** (tab sits at y=10..40, height **31 px**).
-     - App icon (16×16 vector notepad icon): centered at `(x=20, y=20)` (left padding 12 px).
+     - Top margin above active tab: **10 px** (tab sits at y=10..40, height **31 px**, first tab at x=48). Maximized: no margin, the whole strip is **32 px**.
+     - App icon (16×16 vector notepad icon): centered at `(x=20, y=20)` (left padding 16 px).
      - Active tab: width up to **238 px** (shrinks smoothly as tabs fill space, min ~90 px), top corners **8 px** radius, seamless bottom join into the command bar (`0 px` gap, same surface color!).
      - Inactive tabs: transparent background (subtle hover pill on mouseover), separated from adjacent inactive tabs by a `1 px` vertical divider (`16 px` tall centered).
-     - Tab content: title (`Sem título` when empty, live first-line preview when untitled & non-empty, or filename when saved), right-aligned close button (`×`, 20×20 hit area, rounded 4px hover). When modified, `×` is replaced by a `4 px` circular dot (`•`), which turns back into `×` on hover over the tab/dot.
-     - `+` (`Adicionar Nova Guia`) button: 32×28 px rounded button right after the last tab.
-     - Right-aligned window caption buttons (`Minimizar`, `Maximizar`/`Restaurar`, `Fechar`): **46 × 32 px** each (top-aligned y=0..31). Close hover background is `#c42b1c` with white icon; Min/Max hover is subtle translucent highlight.
+     - Tab content: title (`Sem título` when empty, live first-line preview when untitled & non-empty, or filename when saved), right-aligned close button (`×`, 32×24 hover area, rounded 4px hover). When modified, `×` is replaced by a `4 px` circular dot (`•`), which turns back into `×` on hover over the tab/dot.
+     - `+` (`Adicionar Nova Guia`) button: 32×24 px rounded button right after the last tab.
+     - Right-aligned window caption buttons (`Minimizar`, `Maximizar`/`Restaurar`, `Fechar`): **46 × 29 px** each (top-aligned y=0..28). Close hover background is `#c42b1c` with white icon; Min/Max hover is subtle translucent highlight.
   2. **Command / Menu Bar**: height **32 px** (y=41..72), seamless with active tab, **1 px** bottom separator line.
      - Left menu items: `Arquivo`, `Editar`, `Exibir` (`Segoe UI Variable` 14 px, rounded 4 px hover/open pill).
      - Center formatting toolbar (shown when `Formatando` setting is enabled and NOT in raw `Sintaxe Markdown` mode):
        - `Cabeçalhos` (`H1 ⌄`) dropdown: `Título` (H1), `Subtítulo` (H2), `Título` (H3), `Subtítulo` (H4), `Seção` (H5), `Subseção` (H6), `Corpo` (with blue left pill on active level).
        - `Listas` (`≡ ⌄`) dropdown: `Lista com marcadores`, `Lista numerada`, `Aumentar recuo`, `Diminuir recuo`.
-       - Toggle buttons (30×28 px, 4 px radius): `Negrito (Ctrl+B)`, `Itálico (Ctrl+I)`, `Tachado (Ctrl+Shift+X)`, `Link (Ctrl+K)`, `Tabela` (5×5 interactive grid + `Inserir tabela...` + `Editar tabela >`), `Limpar formatação (Ctrl+Espaço)`.
+       - Toggle buttons (32×32 px, 4 px radius): `Negrito (Ctrl+B)`, `Itálico (Ctrl+I)`, `Tachado (Ctrl+Shift+X)`, `Link (Ctrl+K)`, `Tabela` (5×5 interactive grid + `Inserir tabela...` + `Editar tabela >`), `Limpar formatação (Ctrl+Espaço)`.
        - Responsive overflow: collapses trailing buttons into `•••` (`Mais opções`) when window narrows.
      - Right utility buttons: `Ferramentas de escrita` (pen/sparkle dropdown), `Novidades` (megaphone), `Avatar` (user icon), `Configurações` (gear).
   3. **Text Editor Area**:
      - Left/top/right padding: ~16 px top/left.
      - Default font: `Consolas` 11 pt (`14.67 px`), Regular, editable via Settings (`Família`, `Estilo`, `Tamanho` with live preview `"O som das ondas do oceano acalma minha alma."`).
      - Custom Win11 overlay scrollbar: idle **2 px** pill thumb on right edge (no track, no arrows); expands smoothly (~170 ms) on hover to **12 px** track with top/bottom triangle stepper arrows and **6 px** rounded thumb.
-     - Selection highlight: `#0078d4` with white text.
-  4. **Status Bar**: height **31 px** (bottom of window), **1 px** top separator line.
+     - Selection highlight: `#0078d4` with white text (dark), `#97c6ea` with black text (light). It covers 8 px past the end of each fully selected line, not the rest of the row.
+     - Markdown headings, regular weight, over 14.67 px text: H1 36, H2 32, H3 29, H4 24.67, H5 23.33, H6 18.67 px. Bullet text starts 27 px after the bullet.
+     - Line height: the font's line gap is added above each line (Consolas 11 pt: 18 px).
+  4. **Status Bar**: height **32 px** (bottom of window), **1 px** top separator line.
      - Items separated by `1 px` vertical dividers (`16 px` tall):
        - `Ln X, Col Y`
        - `N caractere` (0 or 1) / `N caracteres` (plural) / `S de N caracteres` (when text is selected!)

@@ -5,8 +5,10 @@ import os
 import re
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gtk, Pango
 from . import markdown_engine as md
+from .editor import font_extra_leading
 from .fileio import file_signature
 from .i18n import tr
 
@@ -324,17 +326,62 @@ class DocumentTab:
             self.buf.create_tag("italic", style=Pango.Style.ITALIC)
             self.buf.create_tag("strike", strikethrough=True)
             self.buf.create_tag("code", family="Consolas")
-            self.buf.create_tag("link", foreground="#4cc2ff", underline=Pango.Underline.SINGLE)
-            self.buf.create_tag("h1", weight=Pango.Weight.BOLD, scale=1.65)
-            self.buf.create_tag("h2", weight=Pango.Weight.BOLD, scale=1.40)
-            self.buf.create_tag("h3", weight=Pango.Weight.BOLD, scale=1.25)
-            self.buf.create_tag("h4", weight=Pango.Weight.BOLD, scale=1.12)
-            self.buf.create_tag("h5", weight=Pango.Weight.BOLD, scale=1.05)
-            self.buf.create_tag("h6", weight=Pango.Weight.SEMIBOLD, scale=1.0)
+            self.buf.create_tag("link", foreground="#99ebff", underline=Pango.Underline.SINGLE)
+            for name, scale in md.HEADING_SCALE.items():
+                self.buf.create_tag(name, scale=scale)
             for name in md.BULLET_TAGS:
                 self.buf.create_tag(name)
             self.buf.create_tag("find_match", background="#6b4c00")
-            self.buf.create_tag("find_match_active", background="#b07b00")
+
+    def style_tags(self, palette: dict, font: Pango.FontDescription, context: Pango.Context, left_margin: int):
+        """Adapt the formatting to the theme, font and zoom in use."""
+        tt = self.buf.get_tag_table()
+        em = font.get_size() / Pango.SCALE * (1.0 if font.get_size_is_absolute() else 96 / 72)
+        tt.lookup("find_match").set_property("background", palette["editor_match_bg"])
+        link = Gdk.RGBA()
+        link.parse(palette["link"])
+        tt.foreach(lambda t, *_: t.set_property("foreground-rgba", link)
+                   if (t.get_property("name") or "").startswith("link") else None)
+        for name, scale in md.HEADING_SCALE.items():
+            fd = font.copy()
+            fd.set_absolute_size(em * scale * Pango.SCALE)
+            tt.lookup(name).set_property("pixels-above-lines", font_extra_leading(context.get_metrics(fd, None)))
+        # Bullets hang in the margin: the text and its wrapped lines start at the same column
+        indent = round(md.BULLET_INDENT_EM * em)
+        spacing = self._bullet_spacing(font, context, indent)
+        above = font_extra_leading(context.get_metrics(font, None)) + round(em * 0.14)
+        for name in md.BULLET_TAGS:
+            tag = tt.lookup(name)
+            tag.set_property("letter-spacing", spacing)
+            tag.set_property("left-margin", left_margin)
+            tag.set_property("indent", -indent)
+            tag.set_property("weight", Pango.Weight.BOLD)
+            tag.set_property("pixels-above-lines", above)
+
+    @staticmethod
+    def _bullet_spacing(font: Pango.FontDescription, context: Pango.Context, indent: int) -> int:
+        """Letter spacing that puts the text after a bullet indent pixels from its start.
+
+        Pango versions differ in how much of the spacing they keep at the start of a line,
+        so its effect is measured.
+        """
+        layout = Pango.Layout.new(context)
+        layout.set_font_description(font)
+        layout.set_text("• x", -1)
+        index = len("• ".encode())
+
+        def text_start(spacing):
+            attrs = Pango.AttrList()
+            for attr in (Pango.attr_letter_spacing_new(spacing), Pango.attr_weight_new(Pango.Weight.BOLD)):
+                attr.end_index = len("•".encode())
+                attrs.insert(attr)
+            layout.set_attributes(attrs)
+            return layout.index_to_pos(index).x
+
+        probe = 100 * Pango.SCALE
+        base = text_start(0)
+        gain = (text_start(probe) - base) / probe
+        return max(0, round((indent * Pango.SCALE - base) / gain)) if gain > 0 else 0
 
     # ---------------- Content and saved state ----------------
     def load_source(self, text: str, mode: str = None, strict: bool = False):
@@ -479,7 +526,7 @@ class DocumentTab:
 
     def get_status_format_label(self, lang: str = "en") -> str:
         if self.mode == "markdown_formatted":
-            return f"AA  {tr(lang, 'formatted')}"
+            return tr(lang, "formatted")
         if self.mode == "markdown_syntax":
-            return f"M↓  {tr(lang, 'markdown_syntax')}"
+            return tr(lang, "markdown_syntax")
         return tr(lang, "plain_text")

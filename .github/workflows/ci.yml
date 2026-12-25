@@ -22,6 +22,6 @@ jobs:
       - name: Validate desktop entry
         run: desktop-file-validate data/dev.cleanroom.Win11Notepad.desktop
       - name: Run unit & UI tests
-        run: xvfb-run -a python3 -m unittest -v tests/test_notepad.py tests/test_data_safety.py tests/test_resize.py
+        run: xvfb-run -a python3 -m unittest -v tests/test_notepad.py tests/test_data_safety.py tests/test_resize.py tests/test_look.py
       - name: Build .deb package
         run: scripts/build-deb.sh

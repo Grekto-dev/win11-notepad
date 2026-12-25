@@ -192,7 +192,7 @@ class TestNotepadWindowUI(unittest.TestCase):
 
         self.assertEqual(win.lang, "en")
         self.assertEqual(win.get_title(), "Untitled - Notepad")
-        self.assertEqual(win.findbar.find_entry.get_placeholder_text(), "Find")
+        self.assertEqual(win.findbar.find_box.placeholder, "Find")
         self.assertFalse(win.get_decorated())
 
         win.open_settings()
@@ -201,7 +201,7 @@ class TestNotepadWindowUI(unittest.TestCase):
         self._pump(10)
         self.assertEqual(win.lang, "pt-BR")
         self.assertEqual(win.get_title(), "Sem título - Bloco de notas")
-        self.assertEqual(win.findbar.find_entry.get_placeholder_text(), "Localizar")
+        self.assertEqual(win.findbar.find_box.placeholder, "Localizar")
         self.assertEqual(win.settings_view.b_help.get_label(), "Atalhos de Teclado")
 
         win.settings_view.cb_lang.set_active(0)

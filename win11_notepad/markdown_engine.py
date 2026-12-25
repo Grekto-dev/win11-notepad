@@ -14,15 +14,14 @@ INLINE_TAGS = ("bold", "italic", "strike")
 # How a leading "•" is written back: "-" (also the default), "*" or a literal "•"
 BULLET_TAGS = {"bullet_dash": "-", "bullet_star": "*", "bullet_literal": "•"}
 LINK_PREFIX = "link:"
-HEADING_LABELS = [
-    ("h1", "Título", 24),
-    ("h2", "Subtítulo", 20),
-    ("h3", "Título", 17),
-    ("h4", "Subtítulo", 15),
-    ("h5", "Seção", 13),
-    ("h6", "Subseção", 12),
-    ("body", "Corpo", 13),
+# Font size and row height of each entry of the headings menu, in pixels
+HEADING_MENU = [
+    ("h1", 36, 51), ("h2", 30, 59), ("h3", 23.5, 54), ("h4", 19.5, 56), ("h5", 18, 56), ("h6", 16, 57), ("body", 14, 40),
 ]
+# Size of each heading relative to the text, measured on Windows with 14.67 px text:
+# 36, 32, 29, 24.67, 23.33 and 18.67 px
+HEADING_SCALE = {"h1": 2.4545, "h2": 2.1818, "h3": 1.9773, "h4": 1.6818, "h5": 1.5909, "h6": 1.2727}
+BULLET_INDENT_EM = 1.84   # distance from the bullet to its text
 
 
 def is_highlight_tag(tag) -> bool:
@@ -33,9 +32,20 @@ def is_highlight_tag(tag) -> bool:
 def link_tag(buf: Gtk.TextBuffer, url: str):
     """Return the tag that marks a link to url, creating it on first use."""
     name = LINK_PREFIX + url
-    return buf.get_tag_table().lookup(name) or buf.create_tag(
-        name, foreground="#4cc2ff", underline=Pango.Underline.SINGLE
-    )
+    tag = buf.get_tag_table().lookup(name)
+    if tag is None:
+        base = buf.get_tag_table().lookup("link").get_property("foreground-rgba")
+        tag = buf.create_tag(name, foreground_rgba=base, underline=Pango.Underline.SINGLE)
+    return tag
+
+
+def is_list_line(doc) -> bool:
+    """True when the line of the cursor starts with a bullet or a number."""
+    buf = doc.buf
+    ls = buf.get_iter_at_line(buf.get_iter_at_mark(buf.get_insert()).get_line())
+    le = ls.copy()
+    le.forward_chars(40)
+    return bool(re.match(r"\s*([-*+•]|\d+\.)\s", buf.get_text(ls, le, True)))
 
 
 def get_active_inline_states(buf: Gtk.TextBuffer) -> dict:

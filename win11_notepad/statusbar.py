@@ -1,4 +1,4 @@
-"""Windows 11 Notepad Status Bar (31px tall, Ln/Col, Char Count, Format Mode, Zoom, EOL, Encoding)."""
+"""Windows 11 Notepad Status Bar (32px tall, Ln/Col, Char Count, Format Mode, Zoom, EOL, Encoding)."""
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -6,10 +6,13 @@ from gi.repository import Gdk, Gtk, Pango, PangoCairo
 from .theme import set_cairo_color, rounded_rect
 from .document import LINE_ENDINGS, get_encoding_label
 from .i18n import tr
+from . import icons
 
 
 class Win11StatusBar(Gtk.DrawingArea):
-    HEIGHT = 31
+    HEIGHT = 32
+    FONT = "Segoe UI Variable 12px"
+    TEXT_X = {"lncol": 22, "zoom": 12, "eol": 12, "enc": 12}   # others: 9
 
     def __init__(self, win_ctrl):
         super().__init__()
@@ -48,31 +51,33 @@ class Win11StatusBar(Gtk.DrawingArea):
         enc_txt = get_encoding_label(doc.encoding, lang)
 
         ln_txt = tr(lang, "ln_col", ln=ln, col=col)
-        right_w_enc = max(84, int(w * 0.085))
-        right_w_eol = max(118, int(w * 0.12))
-        right_w_zoom = max(62, int(w * 0.065))
 
-        x_enc = w - right_w_enc - 8
-        x_eol = x_enc - right_w_eol
-        x_zoom = x_eol - right_w_zoom
-
-        x_ln = 10
-        w_ln = max(92, len(ln_txt) * 7 + 22)
-        x_ch = x_ln + w_ln
-        w_ch = max(106, len(char_txt) * 6.8 + 26)
+        # Measured at 689 and 1068 px; in between the wider columns give way gradually
+        t = max(0.0, min(1.0, (w - 689) / 379.0))
+        n = max(0.0, min(1.0, (w - 420) / 269.0))
+        x_enc = w - round(104 + 34 * n + 6 * t)
+        x_eol = x_enc - round(110 + 19 * n + 39 * t)
+        x_zoom = x_eol - round(54 + 14 * n)
+        x_ch = max(96, 23 + self._text_width(ln_txt) + 11)
+        w_ch = max(round(128 + 80 * t), 9 + self._text_width(char_txt) + 12)
         x_fmt = x_ch + w_ch
         # In a narrow window the middle items give way instead of overlapping
-        left = [("lncol", x_ln, w_ln, ln_txt)]
-        if x_ch + w_ch <= x_zoom:
+        left = [("lncol", 0, min(x_ch, x_zoom), ln_txt)]
+        if x_fmt <= x_zoom:
             left.append(("chars", x_ch, w_ch, char_txt))
             if x_zoom - x_fmt >= 110:
                 left.append(("format", x_fmt, x_zoom - x_fmt, fmt_txt))
 
         return left + [
-            ("zoom", x_zoom, right_w_zoom, zoom_txt),
-            ("eol", x_eol, right_w_eol, eol_txt),
-            ("enc", x_enc, right_w_enc, enc_txt),
+            ("zoom", x_zoom, x_eol - x_zoom, zoom_txt),
+            ("eol", x_eol, x_enc - x_eol, eol_txt),
+            ("enc", x_enc, w - x_enc, enc_txt),
         ]
+
+    def _text_width(self, text: str) -> int:
+        layout = self.create_pango_layout(text)
+        layout.set_font_description(Pango.FontDescription(self.FONT))
+        return layout.get_pixel_size()[0]
 
     def _hit(self, x: float):
         for seg in self._segments:
@@ -112,7 +117,7 @@ class Win11StatusBar(Gtk.DrawingArea):
         h = self.HEIGHT
         p = self.ctrl.palette
 
-        set_cairo_color(cr, p["statusbar_bg"])
+        set_cairo_color(cr, p["layer_bg"] if self.ctrl.looks_active else p["layer_inactive"])
         cr.rectangle(0, 1, w, h - 1)
         cr.fill()
         set_cairo_color(cr, p["statusbar_sep"])
@@ -123,23 +128,32 @@ class Win11StatusBar(Gtk.DrawingArea):
         for idx, (sid, sx, sw, txt) in enumerate(self._segments):
             if idx > 0:
                 set_cairo_color(cr, p["statusbar_div"])
-                cr.rectangle(sx, 7, 1.0, 16.0)
+                cr.rectangle(sx, 8, 1.0, 16.0)
                 cr.fill()
 
             if self._hover_seg == sid:
                 set_cairo_color(cr, p["btn_hover"])
-                rounded_rect(cr, sx + 3, 3, max(10, sw - 6), h - 6, 4.0)
+                rounded_rect(cr, sx + 3, 3, max(10, sw - 6), h - 5, 4.0)
                 cr.fill()
 
             cr.save()
-            cr.rectangle(sx + 6, 0, max(10, sw - 12), h)
+            cr.rectangle(sx + 6, 0, max(10, sw - 10), h)
             cr.clip()
+            tx = sx + self.TEXT_X.get(sid, 9)
+            color = p["text_secondary"]
+            mode = self.ctrl.current_doc().mode
+            if sid == "format" and mode != "plain":
+                # In Markdown this item switches between the two views
+                color = p["text_primary"]
+                draw = icons.draw_formatted_view_glyph if mode == "markdown_formatted" else icons.draw_syntax_view_glyph
+                draw(cr, tx + 5, h / 2.0, color)
+                tx += 19
             layout = PangoCairo.create_layout(cr)
-            layout.set_font_description(Pango.FontDescription("Segoe UI Variable 12px"))
+            layout.set_font_description(Pango.FontDescription(self.FONT))
             layout.set_text(txt, -1)
             _, lh = layout.get_pixel_size()
-            set_cairo_color(cr, p["text_secondary"])
-            cr.move_to(sx + 12, (h - lh) / 2.0)
+            set_cairo_color(cr, color)
+            cr.move_to(tx, (h + 1 - lh) / 2.0)
             PangoCairo.show_layout(cr, layout)
             cr.restore()
 

@@ -8,11 +8,14 @@ from .i18n import LANGUAGES, tr
 from . import icons
 
 
+FONT = "Segoe UI Variable"
+
+
 class Win11Toggle(Gtk.Box):
     """40x20 animated Win11 toggle switch with On/Off (Ativado/Desativado) label."""
 
     def __init__(self, initial: bool, get_palette_fn, get_lang_fn, on_change):
-        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.state = initial
         self.get_palette = get_palette_fn
         self.get_lang = get_lang_fn
@@ -21,9 +24,9 @@ class Win11Toggle(Gtk.Box):
         self._anim_id = 0
         self._hover = False
 
-        self.lbl = Gtk.Label()
+        self.lbl = Gtk.Label(xalign=0.0)
+        self.lbl.set_size_request(68, -1)
         self._update_label()
-        self.pack_start(self.lbl, False, False, 0)
 
         self.sw = Gtk.DrawingArea()
         self.sw.set_size_request(40, 20)
@@ -38,6 +41,7 @@ class Win11Toggle(Gtk.Box):
         self.sw.connect("leave-notify-event", lambda *_: self._set_hov(False))
         self.sw.connect("button-press-event", self._on_click)
         self.pack_start(self.sw, False, False, 0)
+        self.pack_start(self.lbl, False, False, 0)
 
     def _set_hov(self, v):
         self._hover = v
@@ -48,7 +52,7 @@ class Win11Toggle(Gtk.Box):
         p = self.get_palette()
         lang = self.get_lang()
         txt = tr(lang, "on" if self.state else "off")
-        self.lbl.set_markup(f"<span size='10000' foreground='{p['text_primary']}'>{txt}</span>")
+        self.lbl.set_markup(f"<span font_desc='{FONT} 14px' foreground='{p['text_primary']}'>{txt}</span>")
 
     def refresh_palette(self):
         self._update_label()
@@ -116,8 +120,7 @@ class Win11CheckBox(Gtk.EventBox):
         self.on_change = on_change
         self._hover = False
 
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        box.set_border_width(2)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.add(box)
 
         self.da = Gtk.DrawingArea()
@@ -157,7 +160,7 @@ class Win11CheckBox(Gtk.EventBox):
     def refresh(self):
         p = self.get_palette()
         txt = tr(self.get_lang(), self.label_key)
-        self.lbl.set_markup(f"<span size='10500' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
+        self.lbl.set_markup(f"<span font_desc='{FONT} 14px' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
         self.da.queue_draw()
 
     def _on_draw(self, w, cr):
@@ -187,8 +190,8 @@ class Win11RadioItem(Gtk.EventBox):
         self.selected = False
         self._hover = False
 
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        box.set_border_width(6)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.set_border_width(10)
         self.add(box)
 
         self.dot = Gtk.DrawingArea()
@@ -222,7 +225,7 @@ class Win11RadioItem(Gtk.EventBox):
     def refresh(self):
         p = self.get_palette()
         txt = tr(self.get_lang(), self.label_key)
-        self.lbl.set_markup(f"<span size='10500' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
+        self.lbl.set_markup(f"<span font_desc='{FONT} 14px' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
         self.dot.queue_draw()
 
     def _draw_dot(self, w, cr):
@@ -251,6 +254,8 @@ class Win11RadioItem(Gtk.EventBox):
 class SettingsCard(Gtk.EventBox):
     """WinUI SettingsCard / ExpanderCard with rounded surface and 1px border."""
 
+    HEADER_H = 68
+
     def __init__(self, get_palette_fn):
         super().__init__()
         self.get_palette = get_palette_fn
@@ -258,12 +263,41 @@ class SettingsCard(Gtk.EventBox):
         self.add(self.vbox)
         self.connect("draw", self._on_draw)
 
+    def add_row(self, icon_fn=None, texts: Gtk.Widget = None, end: Gtk.Widget = None, end_margin: int = 13) -> Gtk.Box:
+        """Fill the header: icon, texts and a control at the right."""
+        row = Gtk.Box(spacing=0)
+        row.set_size_request(-1, self.HEADER_H)
+        if icon_fn:
+            ico = Gtk.DrawingArea()
+            ico.set_size_request(49, self.HEADER_H)
+            ico.connect("draw", lambda w, cr: icon_fn(cr, 25, w.get_allocated_height() / 2.0, self.get_palette()["text_primary"]))
+            row.pack_start(ico, False, False, 0)
+        if texts:
+            row.pack_start(texts, True, True, 0)
+        if end:
+            end.set_valign(Gtk.Align.CENTER)
+            end.set_margin_end(end_margin)
+            row.pack_end(end, False, False, 0)
+        return row
+
     def _on_draw(self, w, cr):
         p = self.get_palette()
         aw, ah = w.get_allocated_width(), w.get_allocated_height()
-        set_cairo_color(cr, p["card_bg"], alpha_mul=0.88)
-        rounded_rect(cr, 0.5, 0.5, aw - 1.0, ah - 1.0, 6.0)
-        cr.fill_preserve()
+        cr.save()
+        rounded_rect(cr, 0, 0, aw, ah, 4.0)
+        cr.clip()
+        set_cairo_color(cr, p["card_bg"])
+        cr.paint()
+        if ah > self.HEADER_H:
+            # Options of an open expander sit on a slightly different tone
+            set_cairo_color(cr, p["card_body"])
+            cr.rectangle(0, self.HEADER_H, aw, ah - self.HEADER_H)
+            cr.fill()
+            set_cairo_color(cr, p["card_border"])
+            cr.rectangle(0, self.HEADER_H - 1, aw, 1)
+            cr.fill()
+        cr.restore()
+        rounded_rect(cr, 0.5, 0.5, aw - 1.0, ah - 1.0, 3.5)
         set_cairo_color(cr, p["card_border"])
         cr.set_line_width(1.0)
         cr.stroke()
@@ -313,30 +347,31 @@ class SettingsView(Gtk.Box):
         self.sw.get_style_context().add_class("np-settings-scroll")
         self.pack_start(self.sw, True, True, 0)
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=36)
-        outer.set_margin_start(36)
-        outer.set_margin_end(36)
-        outer.set_margin_top(24)
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=56)
+        outer.set_margin_start(52)
+        outer.set_margin_end(52)
+        outer.set_margin_top(28)
         outer.set_margin_bottom(32)
         self.sw.add(outer)
 
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         outer.pack_start(left, True, True, 0)
 
         self.title_lbl = Gtk.Label(xalign=0)
-        left.pack_start(self.title_lbl, False, False, 6)
+        self.title_lbl.set_margin_bottom(10)
+        left.pack_start(self.title_lbl, False, False, 0)
 
         # --- Appearance ---
-        left.pack_start(self._sec_header("appearance"), False, False, 4)
+        left.pack_start(self._sec_header("appearance"), False, False, 0)
         theme_card, theme_body, _ = self._make_expander_card(
-            "app_theme", "app_theme_sub", self._draw_palette_icon, expanded=False
+            "app_theme", "app_theme_sub", icons.draw_palette_glyph, expanded=False
         )
-        left.pack_start(theme_card, False, False, 2)
+        left.pack_start(theme_card, False, False, 0)
 
         self.radio_theme = {}
         for key, lkey in (("light", "theme_light"), ("dark", "theme_dark"), ("system", "theme_system")):
             r = Win11RadioItem(lkey, lambda: self.ctrl.palette, lambda: self.ctrl.lang, lambda k=key: self._set_theme(k))
-            r.set_margin_start(34)
+            r.set_margin_start(39)
             theme_body.pack_start(r, False, False, 0)
             self.radio_theme[key] = r
             self._radios.append(r)
@@ -344,13 +379,6 @@ class SettingsView(Gtk.Box):
         # --- Language selector card ---
         lang_card = SettingsCard(lambda: self.ctrl.palette)
         self._cards.append(lang_card)
-        lc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        lc_row.set_border_width(14)
-        lang_card.vbox.pack_start(lc_row, False, False, 0)
-        lc_ico = Gtk.DrawingArea(); lc_ico.set_size_request(22, 22)
-        lc_ico.connect("draw", lambda w, cr: self._draw_lang_icon(cr, 11, 11))
-        lc_row.pack_start(lc_ico, False, False, 0)
-        lc_row.pack_start(self._card_texts("app_language", "app_language_sub"), True, True, 0)
         self.cb_lang = Gtk.ComboBoxText()
         cur_lang = self.ctrl.config.get("language", "en")
         for idx, (code, name) in enumerate(LANGUAGES):
@@ -360,15 +388,13 @@ class SettingsView(Gtk.Box):
         if self.cb_lang.get_active() < 0:
             self.cb_lang.set_active(0)
         self.cb_lang.connect("changed", self._on_lang_changed)
-        lc_row.pack_end(self.cb_lang, False, False, 0)
-        left.pack_start(lang_card, False, False, 2)
+        lang_card.vbox.pack_start(
+            lang_card.add_row(icons.draw_globe_glyph, self._card_texts("app_language", "app_language_sub"), self.cb_lang), False, False, 0)
+        left.pack_start(lang_card, False, False, 0)
 
         # --- Use system title bar checkbox card ---
         tb_card = SettingsCard(lambda: self.ctrl.palette)
         self._cards.append(tb_card)
-        tb_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        tb_row.set_border_width(12)
-        tb_card.vbox.pack_start(tb_row, False, False, 0)
         self.chk_sys_titlebar = Win11CheckBox(
             bool(self.ctrl.config.get("use_system_title_bar", False)),
             "use_sys_titlebar",
@@ -376,16 +402,16 @@ class SettingsView(Gtk.Box):
             lambda: self.ctrl.lang,
             self._on_sys_titlebar_changed,
         )
-        self.chk_sys_titlebar.set_margin_start(34)
-        tb_row.pack_start(self.chk_sys_titlebar, True, True, 0)
-        left.pack_start(tb_card, False, False, 2)
+        self.chk_sys_titlebar.set_valign(Gtk.Align.CENTER)
+        tb_card.vbox.pack_start(tb_card.add_row(icons.draw_window_glyph, self.chk_sys_titlebar), False, False, 0)
+        left.pack_start(tb_card, False, False, 0)
 
         # --- Text formatting ---
-        left.pack_start(self._sec_header("text_formatting"), False, False, 8)
+        left.pack_start(self._sec_header("text_formatting"), False, False, 0)
         font_card, font_body, _ = self._make_expander_card(
-            "font", "", self._draw_font_icon, expanded=False
+            "font", "", icons.draw_font_glyph, expanded=False
         )
-        left.pack_start(font_card, False, False, 2)
+        left.pack_start(font_card, False, False, 0)
 
         fgrid = Gtk.Grid(column_spacing=16, row_spacing=10)
         fgrid.set_margin_start(36)
@@ -435,7 +461,7 @@ class SettingsView(Gtk.Box):
             self._set_word_wrap,
         )
         self._toggles.append(t_wrap)
-        left.pack_start(self._make_toggle_card("word_wrap", "word_wrap_sub", self._draw_wrap_icon, t_wrap), False, False, 2)
+        left.pack_start(self._make_toggle_card("word_wrap", "word_wrap_sub", icons.draw_wrap_glyph, t_wrap), False, False, 0)
 
         t_fmt = Win11Toggle(
             self.ctrl.config.get("formatting_enabled", True),
@@ -443,33 +469,27 @@ class SettingsView(Gtk.Box):
             self._set_formatting,
         )
         self._toggles.append(t_fmt)
-        left.pack_start(self._make_toggle_card("formatting", "formatting_sub", self._draw_fmt_icon, t_fmt), False, False, 2)
+        left.pack_start(self._make_toggle_card("formatting", "formatting_sub", icons.draw_format_glyph, t_fmt), False, False, 0)
 
         # --- Opening Notepad ---
-        left.pack_start(self._sec_header("opening_notepad"), False, False, 8)
+        left.pack_start(self._sec_header("opening_notepad"), False, False, 0)
         open_card = SettingsCard(lambda: self.ctrl.palette)
         self._cards.append(open_card)
-        oc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        oc_row.set_border_width(14)
-        open_card.vbox.pack_start(oc_row, False, False, 0)
-        oc_ico = Gtk.DrawingArea(); oc_ico.set_size_request(22, 22)
-        oc_ico.connect("draw", lambda w, cr: self._draw_open_icon(cr, 11, 11))
-        oc_row.pack_start(oc_ico, False, False, 0)
-        oc_row.pack_start(self._card_texts("opening_files", "opening_files_sub"), True, True, 0)
         self.cb_open = Gtk.ComboBoxText()
         self._populate_open_combo()
         self.cb_open.connect("changed", self._on_open_mode_changed)
-        oc_row.pack_end(self.cb_open, False, False, 0)
-        left.pack_start(open_card, False, False, 2)
+        open_card.vbox.pack_start(
+            open_card.add_row(icons.draw_open_external_glyph, self._card_texts("opening_files", "opening_files_sub"), self.cb_open), False, False, 0)
+        left.pack_start(open_card, False, False, 0)
 
         start_card, start_body, _ = self._make_expander_card(
-            "when_starts", "", self._draw_session_icon, expanded=False
+            "when_starts", "", icons.draw_window_glyph, expanded=False
         )
-        left.pack_start(start_card, False, False, 2)
+        left.pack_start(start_card, False, False, 0)
         self.radio_startup = {}
         for key, lkey in (("restore", "start_restore"), ("new_window", "start_new_window")):
             r = Win11RadioItem(lkey, lambda: self.ctrl.palette, lambda: self.ctrl.lang, lambda k=key: self._set_startup(k))
-            r.set_margin_start(34)
+            r.set_margin_start(39)
             start_body.pack_start(r, False, False, 0)
             self.radio_startup[key] = r
             self._radios.append(r)
@@ -480,7 +500,7 @@ class SettingsView(Gtk.Box):
             lambda v: self.ctrl.config.set("recent_files_enabled", v),
         )
         self._toggles.append(t_rec)
-        left.pack_start(self._make_toggle_card("recent_files", "recent_files_sub", self._draw_recent_icon, t_rec), False, False, 2)
+        left.pack_start(self._make_toggle_card("recent_files", "recent_files_sub", icons.draw_clock_glyph, t_rec), False, False, 0)
 
         t_sb = Win11Toggle(
             self.ctrl.config.get("status_bar_visible", True),
@@ -488,26 +508,30 @@ class SettingsView(Gtk.Box):
             self._set_statusbar,
         )
         self._toggles.append(t_sb)
-        left.pack_start(self._make_toggle_card("status_bar", "status_bar_sub", self._draw_status_icon, t_sb), False, False, 2)
+        left.pack_start(self._make_toggle_card("status_bar", "status_bar_sub", icons.draw_status_bar_glyph, t_sb), False, False, 0)
 
         # Right column: About this app
-        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        right.set_size_request(250, -1)
-        right.set_margin_top(48)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        right.set_size_request(294, -1)
+        right.set_margin_top(75)
         outer.pack_start(right, False, False, 0)
 
-        right.pack_start(self._sec_header("about_app"), False, False, 2)
+        self.about_title = Gtk.Label(xalign=0)
+        self._labels.append(("strong", self.about_title, "about_app"))
+        right.pack_start(self.about_title, False, False, 0)
 
         self.about_ver = self._muted_lbl("about_desc")
         self.about_ver.set_line_wrap(True)
-        self.about_ver.set_max_width_chars(36)
-        right.pack_start(self.about_ver, False, False, 4)
+        self.about_ver.set_max_width_chars(42)
+        self.about_ver.set_margin_top(9)
+        right.pack_start(self.about_ver, False, False, 0)
 
         self.b_help = Gtk.Button()
         self.b_help.get_style_context().add_class("np-btn-sec")
         self.b_help.set_halign(Gtk.Align.START)
+        self.b_help.set_margin_top(20)
         self.b_help.connect("clicked", lambda *_: self.ctrl.show_help_dialog())
-        right.pack_start(self.b_help, False, False, 6)
+        right.pack_start(self.b_help, False, False, 0)
 
         self.refresh_theme()
 
@@ -540,6 +564,8 @@ class SettingsView(Gtk.Box):
     def _sec_header(self, key: str):
         lbl = Gtk.Label(xalign=0)
         self._labels.append(("sec", lbl, key))
+        lbl.set_margin_top(8)
+        lbl.set_margin_bottom(9)
         return lbl
 
     def _muted_lbl(self, key: str):
@@ -548,7 +574,8 @@ class SettingsView(Gtk.Box):
         return lbl
 
     def _card_texts(self, title_key: str, sub_key: str):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.set_valign(Gtk.Align.CENTER)
         t_lbl = Gtk.Label(xalign=0)
         self._labels.append(("card_title", t_lbl, title_key))
         box.pack_start(t_lbl, False, False, 0)
@@ -561,15 +588,7 @@ class SettingsView(Gtk.Box):
     def _make_toggle_card(self, title_key: str, sub_key: str, icon_fn, toggle_w: Win11Toggle):
         card = SettingsCard(lambda: self.ctrl.palette)
         self._cards.append(card)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        row.set_border_width(14)
-        card.vbox.pack_start(row, False, False, 0)
-
-        ico = Gtk.DrawingArea(); ico.set_size_request(22, 22)
-        ico.connect("draw", lambda w, cr: icon_fn(cr, 11, 11))
-        row.pack_start(ico, False, False, 0)
-        row.pack_start(self._card_texts(title_key, sub_key), True, True, 0)
-        row.pack_end(toggle_w, False, False, 0)
+        card.vbox.pack_start(card.add_row(icon_fn, self._card_texts(title_key, sub_key), toggle_w, end_margin=14), False, False, 0)
         return card
 
     def _make_expander_card(self, title_key: str, sub_key: str, icon_fn, expanded: bool = False):
@@ -577,20 +596,13 @@ class SettingsView(Gtk.Box):
         self._cards.append(card)
 
         hdr_eb = Gtk.EventBox()
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        row.set_border_width(14)
-        hdr_eb.add(row)
-        card.vbox.pack_start(hdr_eb, False, False, 0)
-
-        ico = Gtk.DrawingArea(); ico.set_size_request(22, 22)
-        ico.connect("draw", lambda w, cr: icon_fn(cr, 11, 11))
-        row.pack_start(ico, False, False, 0)
-        row.pack_start(self._card_texts(title_key, sub_key), True, True, 0)
-
-        chev = Gtk.DrawingArea(); chev.set_size_request(20, 20)
         state = {"open": expanded}
-        chev.connect("draw", lambda w, cr: icons.draw_chevron(cr, 10, 10, "up" if state["open"] else "down", 4.0, self.ctrl.palette["text_secondary"]))
-        row.pack_end(chev, False, False, 0)
+        chev = Gtk.DrawingArea()
+        chev.set_size_request(16, 16)
+        chev.connect("draw", lambda w, cr: icons.draw_chevron(cr, 8, 8, "up" if state["open"] else "down", 3.5, self.ctrl.palette["text_primary"]))
+        hdr_eb.set_visible_window(False)
+        hdr_eb.add(card.add_row(icon_fn, self._card_texts(title_key, sub_key), chev, end_margin=17))
+        card.vbox.pack_start(hdr_eb, False, False, 0)
 
         rev = Gtk.Revealer()
         rev.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
@@ -598,8 +610,8 @@ class SettingsView(Gtk.Box):
         rev.set_reveal_child(expanded)
         card.vbox.pack_start(rev, False, False, 0)
 
-        body_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        body_wrap.set_margin_bottom(12)
+        body_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        body_wrap.set_margin_bottom(8)
         body_wrap.set_margin_top(4)
         rev.add(body_wrap)
 
@@ -695,18 +707,20 @@ class SettingsView(Gtk.Box):
     def refresh_theme(self):
         p = self.ctrl.palette
         lang = self.ctrl.lang
-        self.title_lbl.set_markup(f"<span size='24000' weight='semibold' foreground='{p['text_primary']}'>{GLib.markup_escape_text(tr(lang, 'settings'))}</span>")
+        self.title_lbl.set_markup(f"<span font_desc='{FONT} SemiBold 40px' foreground='{p['text_primary']}'>{GLib.markup_escape_text(tr(lang, 'settings'))}</span>")
         self.b_help.set_label(tr(lang, "help_shortcuts"))
         for kind, lbl, key in self._labels:
             txt = tr(lang, key)
             if kind == "sec":
-                lbl.set_markup(f"<span size='10500' weight='semibold' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
+                lbl.set_markup(f"<span font_desc='{FONT} 14px' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
+            elif kind == "strong":
+                lbl.set_markup(f"<span font_desc='{FONT} Bold 13.5px' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
             elif kind == "card_title":
-                lbl.set_markup(f"<span size='10500' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
+                lbl.set_markup(f"<span font_desc='{FONT} 14px' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
             elif kind == "card_sub":
-                lbl.set_markup(f"<span size='9000' foreground='{p['text_secondary']}'>{GLib.markup_escape_text(txt)}</span>")
+                lbl.set_markup(f"<span font_desc='{FONT} 12px' foreground='{p['text_secondary']}'>{GLib.markup_escape_text(txt)}</span>")
             elif kind == "muted":
-                lbl.set_markup(f"<span size='9500' foreground='{p['text_secondary']}'>{GLib.markup_escape_text(txt)}</span>")
+                lbl.set_markup(f"<span font_desc='{FONT} 14px' foreground='{p['text_primary']}'>{GLib.markup_escape_text(txt)}</span>")
 
         cur_t = self.ctrl.config.get("theme", "system")
         for k, r in self.radio_theme.items():
@@ -724,64 +738,3 @@ class SettingsView(Gtk.Box):
             c.queue_draw()
         self._update_font_preview()
         self.queue_draw()
-
-    # Small crisp settings glyphs
-    def _draw_palette_icon(self, cr, cx, cy):
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.set_line_width(1.2)
-        cr.new_sub_path(); cr.arc(cx, cy, 6.5, 0, 6.28318); cr.stroke()
-        for dx, dy in ((-2.5, -2.0), (2.0, -2.5), (-2.0, 2.5)):
-            cr.new_sub_path(); cr.arc(cx + dx, cy + dy, 1.0, 0, 6.28318); cr.fill()
-
-    def _draw_lang_icon(self, cr, cx, cy):
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.set_line_width(1.15)
-        cr.new_sub_path(); cr.arc(cx, cy, 6.5, 0, 6.28318); cr.stroke()
-        cr.move_to(cx - 6.5, cy); cr.line_to(cx + 6.5, cy); cr.stroke()
-        cr.save()
-        cr.translate(cx, cy); cr.scale(0.5, 1.0)
-        cr.new_sub_path(); cr.arc(0, 0, 6.5, 0, 6.28318); cr.stroke()
-        cr.restore()
-
-    def _draw_font_icon(self, cr, cx, cy):
-        layout = PangoCairo.create_layout(cr)
-        layout.set_font_description(Pango.FontDescription("Segoe UI Variable 12px"))
-        layout.set_text("Aa", -1)
-        lw, lh = layout.get_pixel_size()
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.move_to(cx - lw / 2.0, cy - lh / 2.0)
-        PangoCairo.show_layout(cr, layout)
-
-    def _draw_wrap_icon(self, cr, cx, cy):
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.set_line_width(1.2)
-        cr.move_to(cx - 6, cy - 4); cr.line_to(cx + 6, cy - 4)
-        cr.move_to(cx - 6, cy); cr.line_to(cx + 4, cy)
-        cr.move_to(cx - 6, cy + 4); cr.line_to(cx + 1, cy + 4)
-        cr.stroke()
-
-    def _draw_fmt_icon(self, cr, cx, cy):
-        icons.draw_writing_tools_glyph(cr, cx, cy, self.ctrl.palette["text_primary"])
-
-    def _draw_open_icon(self, cr, cx, cy):
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.set_line_width(1.2)
-        rounded_rect(cr, cx - 6, cy - 5, 12, 10, 1.5); cr.stroke()
-        cr.move_to(cx - 6, cy - 1.5); cr.line_to(cx + 6, cy - 1.5); cr.stroke()
-
-    def _draw_session_icon(self, cr, cx, cy):
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.set_line_width(1.2)
-        rounded_rect(cr, cx - 5.5, cy - 6, 11, 12, 1.5); cr.stroke()
-
-    def _draw_recent_icon(self, cr, cx, cy):
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.set_line_width(1.2)
-        cr.new_sub_path(); cr.arc(cx, cy, 6.0, 0, 6.28318); cr.stroke()
-        cr.move_to(cx, cy - 3.5); cr.line_to(cx, cy); cr.line_to(cx + 2.5, cy + 2.0); cr.stroke()
-
-    def _draw_status_icon(self, cr, cx, cy):
-        set_cairo_color(cr, self.ctrl.palette["text_primary"])
-        cr.set_line_width(1.2)
-        rounded_rect(cr, cx - 6, cy - 5, 12, 10, 1.5); cr.stroke()
-        cr.move_to(cx - 6, cy + 2); cr.line_to(cx + 6, cy + 2); cr.stroke()

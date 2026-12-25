@@ -51,59 +51,73 @@ DARK_PALETTE = {
     "win_border": "#383838",
     "win_border_inactive": "#2c2c2c",
     "titlebar_bg": "#1c1c1c",
-    "titlebar_inactive": "#181818",
-    "tab_active_bg": "#282828",
-    "tab_hover_bg": "rgba(255, 255, 255, 0.055)",
+    "titlebar_inactive": "#202020",
+    "tab_hover_bg": "rgba(255, 255, 255, 0.05)",
     "tab_divider": "rgba(255, 255, 255, 0.10)",
-    "menubar_bg": "#282828",
     "menubar_sep": "#1e1e1e",
     "editor_bg": "#272727",
     "editor_fg": "#ffffff",
     "editor_sel_bg": "#0078d4",
     "editor_sel_fg": "#ffffff",
     "editor_match_bg": "#6b4c00",
-    "editor_match_active_bg": "#b07b00",
-    "statusbar_bg": "#222222",
     "statusbar_sep": "#1d1d1d",
     "statusbar_div": "rgba(255, 255, 255, 0.12)",
     "text_primary": "#ffffff",
     "text_secondary": "#cfcfcf",
     "text_muted": "#9a9a9a",
     "text_disabled": "#6e6e6e",
-    "btn_hover": "rgba(255, 255, 255, 0.075)",
-    "btn_pressed": "rgba(255, 255, 255, 0.045)",
-    "btn_checked": "rgba(255, 255, 255, 0.11)",
+    "btn_hover": "rgba(255, 255, 255, 0.0605)",
+    "btn_pressed": "rgba(255, 255, 255, 0.0419)",
+    "btn_checked": "rgba(255, 255, 255, 0.0605)",
     "close_hover": "#c42b1c",
     "close_pressed": "#a82417",
     "menu_bg": "#2c2c2c",
-    "menu_border": "#3c3c3c",
-    "menu_item_hover": "rgba(255, 255, 255, 0.075)",
-    "menu_sep": "rgba(255, 255, 255, 0.085)",
-    "card_bg": "#2b2b2b",
-    "card_bg_alt": "#323232",
-    "card_border": "#3b3b3b",
-    "input_bg": "#212121",
-    "input_border": "#484848",
+    "menu_border": "rgba(0, 0, 0, 0.35)",
+    "menu_item_hover": "rgba(255, 255, 255, 0.0605)",
+    "menu_sep": "rgba(255, 255, 255, 0.0837)",
+    "card_bg": "#292929",
+    "card_border": "#1d1d1d",
+    "input_bg": "rgba(255, 255, 255, 0.0605)",
+    "input_border": "rgba(255, 255, 255, 0.0698)",
     "accent": "#4cc2ff",
     "accent_hover": "#47b5ee",
     "accent_pressed": "#3ea2d6",
     "accent_fg": "#000000",
-    "link": "#60cdff",
-    "sec_btn_bg": "#373737",
-    "sec_btn_hover": "#414141",
-    "sec_btn_border": "#474747",
+    "link": "#99ebff",
+    "sec_btn_bg": "rgba(255, 255, 255, 0.0605)",
+    "sec_btn_hover": "rgba(255, 255, 255, 0.0837)",
+    "sec_btn_border": "rgba(255, 255, 255, 0.0698)",
     "dialog_top": "#2b2b2b",
     "dialog_footer": "#202020",
-    "dialog_border": "#424242",
-    "smoke": (0.0, 0.0, 0.0, 0.48),
-    "scroll_thumb": "rgba(255, 255, 255, 0.42)",
-    "scroll_thumb_hover": "rgba(255, 255, 255, 0.62)",
+    "dialog_border": "#3c3c3c",
+    "smoke": (0.0, 0.0, 0.0, 0.3),
+    "scroll_thumb": "rgba(255, 255, 255, 0.5442)",
+    "scroll_thumb_hover": "rgba(255, 255, 255, 0.5442)",
     "scroll_track": "rgba(44, 44, 44, 0.92)",
     "toggle_off_bg": "rgba(255, 255, 255, 0.05)",
     "toggle_off_border": "#9a9a9a",
     "toggle_knob_off": "#d0d0d0",
     "toggle_knob_on": "#000000",
     "shadow": "rgba(0, 0, 0, 0.45)",
+    "layer_bg": "#282828",
+    "layer_inactive": "#2b2b2b",
+    "entry_sel_bg": "#0078d4",
+    "menu_shortcut": "#c3c3c3",
+    "card_body": "#252525",
+    "flyout_bg": "#282828",
+    "flyout_border": "#464646",
+    "input_bg_focus": "#212121",
+    "input_bottom": "#9d9d9d",
+    "placeholder": "#cfcfcf",
+    "grid_border": "#a2a2a2",
+    "grid_bg": "#383838",
+    "sec_btn_bottom": "rgba(255, 255, 255, 0.0698)",
+    "accent_disabled": "rgba(255, 255, 255, 0.1581)",
+    "accent_disabled_fg": "rgba(255, 255, 255, 0.53)",
+    "accent_edge": "#42a7dc",
+    "focus_ring": "#ffffff",
+    "focus_inner": "#000000",
+    "dialog_sep": "#1d1d1d",
 }
 
 LIGHT_PALETTE = {
@@ -112,59 +126,73 @@ LIGHT_PALETTE = {
     "win_border": "#c5c5c5",
     "win_border_inactive": "#d8d8d8",
     "titlebar_bg": "#efefef",
-    "titlebar_inactive": "#f4f4f4",
-    "tab_active_bg": "#f9f9f9",
-    "tab_hover_bg": "rgba(0, 0, 0, 0.045)",
+    "titlebar_inactive": "#f3f3f3",
+    "tab_hover_bg": "rgba(255, 255, 255, 0.45)",
     "tab_divider": "rgba(0, 0, 0, 0.10)",
-    "menubar_bg": "#f9f9f9",
     "menubar_sep": "#e5e5e5",
     "editor_bg": "#f9f9f9",
     "editor_fg": "#1a1a1a",
-    "editor_sel_bg": "#0078d4",
-    "editor_sel_fg": "#ffffff",
+    "editor_sel_bg": "#97c6ea",
+    "editor_sel_fg": "#000000",
     "editor_match_bg": "#ffe875",
-    "editor_match_active_bg": "#ffaa00",
-    "statusbar_bg": "#f3f3f3",
     "statusbar_sep": "#e5e5e5",
     "statusbar_div": "rgba(0, 0, 0, 0.12)",
     "text_primary": "#1a1a1a",
     "text_secondary": "#5c5c5c",
     "text_muted": "#707070",
     "text_disabled": "#a0a0a0",
-    "btn_hover": "rgba(0, 0, 0, 0.05)",
-    "btn_pressed": "rgba(0, 0, 0, 0.03)",
-    "btn_checked": "rgba(0, 0, 0, 0.075)",
+    "btn_hover": "rgba(0, 0, 0, 0.0373)",
+    "btn_pressed": "rgba(0, 0, 0, 0.0241)",
+    "btn_checked": "rgba(0, 0, 0, 0.0373)",
     "close_hover": "#c42b1c",
     "close_pressed": "#a82417",
-    "menu_bg": "#fbfcfc",
-    "menu_border": "#dcdcdc",
-    "menu_item_hover": "rgba(0, 0, 0, 0.045)",
-    "menu_sep": "rgba(0, 0, 0, 0.08)",
-    "card_bg": "#ffffff",
-    "card_bg_alt": "#f7f7f7",
-    "card_border": "#e3e3e3",
-    "input_bg": "#ffffff",
-    "input_border": "#d1d1d1",
+    "menu_bg": "#fcfcfc",
+    "menu_border": "rgba(0, 0, 0, 0.09)",
+    "menu_item_hover": "rgba(0, 0, 0, 0.0373)",
+    "menu_sep": "rgba(0, 0, 0, 0.0603)",
+    "card_bg": "#fdfdfd",
+    "card_border": "#e5e5e5",
+    "input_bg": "rgba(255, 255, 255, 0.7)",
+    "input_border": "rgba(0, 0, 0, 0.0578)",
     "accent": "#0067c0",
     "accent_hover": "#1975c5",
     "accent_pressed": "#0056a3",
     "accent_fg": "#ffffff",
-    "link": "#005fb8",
-    "sec_btn_bg": "#fbfbfb",
-    "sec_btn_hover": "#f4f4f4",
-    "sec_btn_border": "#dcdcdc",
+    "link": "#003e92",
+    "sec_btn_bg": "rgba(255, 255, 255, 0.7)",
+    "sec_btn_hover": "rgba(249, 249, 249, 0.5)",
+    "sec_btn_border": "rgba(0, 0, 0, 0.0578)",
     "dialog_top": "#ffffff",
     "dialog_footer": "#f3f3f3",
-    "dialog_border": "#d6d6d6",
-    "smoke": (0.0, 0.0, 0.0, 0.30),
-    "scroll_thumb": "rgba(0, 0, 0, 0.38)",
-    "scroll_thumb_hover": "rgba(0, 0, 0, 0.56)",
+    "dialog_border": "#909090",
+    "smoke": (0.0, 0.0, 0.0, 0.3),
+    "scroll_thumb": "rgba(0, 0, 0, 0.4458)",
+    "scroll_thumb_hover": "rgba(0, 0, 0, 0.4458)",
     "scroll_track": "rgba(249, 249, 249, 0.94)",
     "toggle_off_bg": "rgba(0, 0, 0, 0.03)",
     "toggle_off_border": "#686868",
     "toggle_knob_off": "#5c5c5c",
     "toggle_knob_on": "#ffffff",
     "shadow": "rgba(0, 0, 0, 0.18)",
+    "layer_bg": "#f9f9f9",
+    "layer_inactive": "#f9f9f9",
+    "entry_sel_bg": "#0078d4",
+    "menu_shortcut": "#5f5f5f",
+    "card_body": "#f8f8f8",
+    "flyout_bg": "#f9f9f9",
+    "flyout_border": "#c3c3c3",
+    "input_bg_focus": "#ffffff",
+    "input_bottom": "#8a8a8a",
+    "placeholder": "#5f5f5f",
+    "grid_border": "#898989",
+    "grid_bg": "#f2f2f2",
+    "sec_btn_bottom": "rgba(0, 0, 0, 0.1622)",
+    "accent_disabled": "rgba(0, 0, 0, 0.2169)",
+    "accent_disabled_fg": "#ffffff",
+    "accent_edge": "#003e73",
+    "focus_ring": "#1a1a1a",
+    "focus_inner": "#ffffff",
+    "dialog_sep": "#e5e5e5",
 }
 
 
@@ -222,107 +250,149 @@ def top_rounded_rect(cr, x: float, y: float, w: float, h: float, r: float):
     cr.close_path()
 
 
+def soft_shadow(cr, x: float, y: float, w: float, h: float, r: float, dark: bool, size: int = 16, alpha: float = 1.0):
+    """Blurred drop shadow around a rounded box; it needs size pixels of room, size + 4 below."""
+    peak = (0.32 if dark else 0.12) * alpha
+    for i in range(size, 0, -1):
+        cr.set_source_rgba(0, 0, 0, peak * 2.0 * (size - i + 1) / (size * (size + 1)))
+        rounded_rect(cr, x - i * 0.5, y - i * 0.1 + 1, w + i, h + i * 1.1, r + i * 0.5)
+        cr.fill()
+
+
 def build_css(p: dict) -> bytes:
     """Build GTK3 CSS for editor textview, inputs, and helper widgets."""
+    import os
+    arrow = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "chevron-down-symbolic.svg")
+    font = '"Segoe UI Variable", "Segoe UI", sans-serif'
     css = f"""
     .np-root {{
         background-color: transparent;
         color: {p['text_primary']};
-        font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
+        font-family: {font};
     }}
     textview.np-editor, textview.np-editor text {{
         background-color: {p['editor_bg']};
+        background-image: none;
         color: {p['editor_fg']};
         caret-color: {p['text_primary']};
     }}
     textview.np-editor text selection {{
         background-color: {p['editor_sel_bg']};
+        background-image: none;
         color: {p['editor_sel_fg']};
-    }}
-    .np-find-card {{
-        background-color: {p['card_bg']};
-        border: 1px solid {p['card_border']};
-        border-radius: 8px;
-        box-shadow: 0 4px 16px {p['shadow']};
     }}
     .np-entry {{
         background-color: {p['input_bg']};
+        background-image: none;
         color: {p['text_primary']};
         border: 1px solid {p['input_border']};
-        border-bottom: 1px solid {p['text_muted']};
+        border-image: none;
+        border-bottom: 1px solid {p['input_bottom']};
         border-radius: 4px;
-        padding: 4px 8px;
-        min-height: 24px;
-        font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
-        font-size: 13px;
+        box-shadow: none;
+        outline-style: none;
+        padding: 0 10px;
+        min-height: 30px;
+        font-family: {font};
+        font-size: 14px;
         caret-color: {p['text_primary']};
     }}
     .np-entry:focus {{
+        background-color: {p['input_bg_focus']};
         border-bottom: 2px solid {p['accent']};
-        padding-bottom: 3px;
+        box-shadow: none;
+        min-height: 29px;
     }}
     .np-entry selection {{
-        background-color: {p['editor_sel_bg']};
-        color: {p['editor_sel_fg']};
+        background-color: {p['entry_sel_bg']};
+        color: #ffffff;
+    }}
+    .np-btn-sec, .np-btn-accent {{
+        border-radius: 4px;
+        border-image: none;
+        padding: 0 11px;
+        min-height: 30px;
+        min-width: 16px;
+        font-family: {font};
+        font-size: 14px;
+        font-weight: 400;
+        box-shadow: none;
+        text-shadow: none;
+        -gtk-icon-shadow: none;
+        outline-style: none;
+        background-image: none;
     }}
     .np-btn-sec {{
         background-color: {p['sec_btn_bg']};
         color: {p['text_primary']};
         border: 1px solid {p['sec_btn_border']};
-        border-radius: 4px;
-        padding: 4px 12px;
-        font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
-        font-size: 13px;
-        box-shadow: none;
-        background-image: none;
+        border-bottom-color: {p['sec_btn_bottom']};
     }}
-    .np-btn-sec:hover {{
-        background-color: {p['sec_btn_hover']};
-    }}
-    .np-btn-sec:disabled {{
-        color: {p['text_disabled']};
-        opacity: 0.65;
-    }}
+    .np-btn-sec:hover {{ background-color: {p['sec_btn_hover']}; }}
+    .np-btn-sec:disabled {{ color: {p['text_disabled']}; }}
     .np-btn-accent {{
         background-color: {p['accent']};
         color: {p['accent_fg']};
-        border: 1px solid transparent;
-        border-radius: 4px;
-        padding: 5px 14px;
-        font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
-        font-size: 13px;
-        font-weight: 600;
-        box-shadow: none;
-        background-image: none;
+        border: 1px solid {p['accent']};
+        border-bottom-color: {p['accent_edge']};
     }}
-    .np-btn-accent:hover {{
-        background-color: {p['accent_hover']};
-    }}
-    .np-btn-accent:focus {{
-        outline-color: {p['text_primary']};
-        outline-style: solid;
-        outline-width: 1px;
-        outline-offset: 1px;
-    }}
+    .np-btn-accent:hover {{ background-color: {p['accent_hover']}; }}
     .np-btn-accent:disabled {{
-        opacity: 0.45;
+        background-color: {p['accent_disabled']};
+        color: {p['accent_disabled_fg']};
+        border-color: transparent;
     }}
+    .np-btn-sec:focus, .np-btn-accent:focus {{
+        border-color: {p['focus_inner']};
+        box-shadow: 0 0 0 2px {p['focus_ring']};
+    }}
+    .np-btn-sec label, .np-btn-accent label {{ color: inherit; text-shadow: none; }}
     .np-settings-scroll, .np-settings-scroll viewport {{
         background-color: transparent;
+        background-image: none;
     }}
-    combobox button.combo {{
+    .np-settings-scroll combobox button.combo {{
         background-color: {p['sec_btn_bg']};
+        background-image: none;
         color: {p['text_primary']};
         border: 1px solid {p['sec_btn_border']};
+        border-image: none;
+        border-bottom-color: {p['sec_btn_bottom']};
         border-radius: 4px;
-        padding: 4px 10px;
-        background-image: none;
+        padding: 0 8px 0 11px;
+        min-height: 30px;
         box-shadow: none;
-        font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
-        font-size: 13px;
+        text-shadow: none;
+        outline-style: none;
+        font-family: {font};
+        font-size: 14px;
     }}
-    combobox button.combo:hover {{
-        background-color: {p['sec_btn_hover']};
+    .np-settings-scroll combobox button.combo:hover {{ background-color: {p['sec_btn_hover']}; }}
+    .np-settings-scroll combobox button.combo cellview {{ color: {p['text_primary']}; }}
+    .np-settings-scroll combobox arrow {{
+        -gtk-icon-source: -gtk-recolor(url("file://{arrow}"));
+        color: {p['text_secondary']};
+        -gtk-icon-transform: none;
+        min-width: 16px;
+        min-height: 16px;
+        margin: 7px 0;   /* the arrow is stretched to its box, so keep it square */
+        padding: 0;
+    }}
+    tooltip, tooltip.background {{
+        background-color: {p['menu_bg']};
+        background-image: none;
+        border: 1px solid {p['menu_border']};
+        border-radius: 4px;
+        box-shadow: none;
+        padding: 0;
+    }}
+    tooltip decoration {{ background-color: transparent; box-shadow: none; border: none; }}
+    tooltip label {{
+        color: {p['text_primary']};
+        text-shadow: none;
+        font-family: {font};
+        font-size: 12px;
+        padding: 3px 4px;
     }}
     """
     return css.encode("utf-8")

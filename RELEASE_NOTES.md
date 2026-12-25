@@ -1,22 +1,20 @@
-## Win11 Notepad for Linux 1.1.0
+## Win11 Notepad for Linux 1.2.0
+
+This version was compared side by side with Notepad 11.2609 on Windows 11, at the same window size, in the light and dark themes.
+
+### Editor
+- Lines have the same height as in Windows. The gap that the font asks for used to be ignored.
+- The selection ends right after the text of each line instead of running to the window edge. The light theme uses the light blue selection with black text.
+- Markdown headings have the Windows sizes and are no longer bold. Wrapped list items line up with their text. Links follow the theme colour.
 
 ### Window
-- Resizing works from every edge and corner. Only the left edge responded before.
-- The window can be narrowed to 420 px. The hidden Settings page used to hold it at about 855 px.
+- Maximized windows drop the empty space above the tabs.
+- Tabs, toolbar, status bar and window buttons sit where Windows puts them, and only the window buttons fade when the window loses the focus.
+- Icons were redrawn, and the toolbar and tabs have tooltips.
+- In narrow windows, formatting buttons that do not fit move to a "more" menu.
 
-### Your text
-- Open tabs are autosaved while you type and come back after a crash, power cut or logout, in either startup mode.
-- Opening a file from the file manager no longer discards the unsaved tabs of the previous session.
-- Unsaved Markdown keeps its headings, bold, italic and links between sessions.
-- Saving replaces the file in one step, so an interruption cannot leave it cut in half. Symlinks, hard links and permissions are kept.
-- The app warns before saving characters that ANSI cannot store, and offers UTF-8.
-- The app notices when another program changes or deletes an open file, and asks before overwriting those changes.
-- Files containing NUL bytes are no longer cut at the first one.
-- Opening and saving Markdown no longer drops the final line break or lines such as `~~~~`, nor rewrites `*` bullets. Links inserted from the toolbar keep their address.
-
-### Fixes
-- Undoing back to the saved text clears the unsaved mark. Formatting changes now set it.
-- Undo restores the formatting of deleted text, and Replace all is undone in one step without losing formatting.
-- Replace no longer hits the wrong text after editing or switching tabs.
-- Opening a file that is already open goes to its tab instead of creating a second copy.
-- Typing in large files no longer copies the whole text on every key.
+### Menus, search and dialogs
+- Menus open below their button, with shortcuts in their own column and a softer shadow. The context menu shows icons.
+- Increase and decrease indent are available only inside a list.
+- The search card and the dialogs have the Windows margins, buttons and focus colours. Text boxes have a clear button and keep their hint until you type.
+- Settings follows the Windows layout, and "Use system title bar" is now translated.

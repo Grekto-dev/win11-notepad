@@ -1,92 +1,42 @@
 """Clean-room vector icons (Cairo) matching Windows 11 Notepad geometry & SVG assets."""
 import math
 import os
-import re
-import xml.etree.ElementTree as ET
 import cairo
 from .theme import set_cairo_color, rounded_rect
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-_GEAR_CACHE = None
 _APP_ICON_CACHE = {}
 
 
-def _svg_arc_to_cairo(cr: cairo.Context, x1: float, y1: float, rx: float, ry: float,
-                       phi_deg: float, large_arc: int, sweep: int, x2: float, y2: float):
-    """Convert SVG elliptical arc command to Cairo arc/transform."""
-    if (x1 == x2 and y1 == y2) or rx == 0 or ry == 0:
-        cr.line_to(x2, y2)
-        return
-    rx, ry = abs(rx), abs(ry)
-    phi = math.radians(phi_deg)
-    cp, sp = math.cos(phi), math.sin(phi)
-    dx2 = (x1 - x2) / 2.0
-    dy2 = (y1 - y2) / 2.0
-    x1p = cp * dx2 + sp * dy2
-    y1p = -sp * dx2 + cp * dy2
-    lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
-    if lam > 1.0:
-        s = math.sqrt(lam)
-        rx *= s
-        ry *= s
-    num = max(0.0, rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p)
-    den = rx * rx * y1p * y1p + ry * ry * x1p * x1p
-    coef = math.sqrt(num / den) if den > 1e-12 else 0.0
-    if large_arc == sweep:
-        coef = -coef
-    cxp = coef * (rx * y1p) / ry
-    cyp = coef * -(ry * x1p) / rx
-    cx = cp * cxp - sp * cyp + (x1 + x2) / 2.0
-    cy = sp * cxp + cp * cyp + (y1 + y2) / 2.0
-
-    def vec_ang(ux, uy, vx, vy):
-        dot = ux * vx + uy * vy
-        mag = math.hypot(ux, uy) * math.hypot(vx, vy)
-        c = max(-1.0, min(1.0, dot / mag)) if mag > 1e-12 else 1.0
-        ang = math.acos(c)
-        return -ang if (ux * vy - uy * vx) < 0 else ang
-
-    t1 = vec_ang(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry)
-    dt = vec_ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry)
-    if not sweep and dt > 0:
-        dt -= 2.0 * math.pi
-    elif sweep and dt < 0:
-        dt += 2.0 * math.pi
-
-    cr.save()
-    cr.translate(cx, cy)
-    cr.rotate(phi)
-    cr.scale(rx, ry)
-    if sweep:
-        cr.arc(0.0, 0.0, 1.0, t1, t1 + dt)
-    else:
-        cr.arc_negative(0.0, 0.0, 1.0, t1, t1 + dt)
-    cr.restore()
+def _pen(cr: cairo.Context, color: str, lw: float = 1.0):
+    cr.new_path()
+    set_cairo_color(cr, color)
+    cr.set_line_width(lw)
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
 
 
-def _load_gear_svg():
-    global _GEAR_CACHE
-    if _GEAR_CACHE is not None:
-        return _GEAR_CACHE
-    svg_path = os.path.join(ASSETS_DIR, "icone-engrenagem-monocromatico.svg")
-    tree = ET.parse(svg_path)
-    root = tree.getroot()
-    vb = [float(v) for v in root.attrib.get("viewBox", "0 0 64 64").split()]
-    paths = []
-    circles = []
-    for elem in root.iter():
-        tag = elem.tag.split("}")[-1]
-        if tag == "path" and "d" in elem.attrib:
-            tokens = re.findall(r"[MLAZmlaz]|[-+]?\d*\.?\d+", elem.attrib["d"])
-            paths.append(tokens)
-        elif tag == "circle":
-            circles.append((
-                float(elem.attrib.get("cx", 0)),
-                float(elem.attrib.get("cy", 0)),
-                float(elem.attrib.get("r", 0)),
-            ))
-    _GEAR_CACHE = (vb[2], vb[3], paths, circles)
-    return _GEAR_CACHE
+def _poly(cr: cairo.Context, cx: float, cy: float, *pts, close: bool = False):
+    """Add a polyline given as offsets from the centre."""
+    cr.move_to(cx + pts[0][0], cy + pts[0][1])
+    for x, y in pts[1:]:
+        cr.line_to(cx + x, cy + y)
+    if close:
+        cr.close_path()
+
+
+def _circle(cr: cairo.Context, x: float, y: float, r: float):
+    cr.new_sub_path()
+    cr.arc(x, y, r, 0, 2 * math.pi)
+
+
+def _sparkle(cr: cairo.Context, x: float, y: float, r: float):
+    """Four-pointed star, filled by the caller."""
+    k = r * 0.28
+    cr.move_to(x, y - r)
+    for px, py, qx, qy in ((k, -k, r, 0), (k, k, 0, r), (-k, k, -r, 0), (-k, -k, 0, -r)):
+        cr.curve_to(x + px * 0.8, y + py * 0.8, x + px * 0.8, y + py * 0.8, x + qx, y + qy)
+    cr.close_path()
 
 
 def _load_app_icon_pixbuf(px: int):
@@ -155,34 +105,30 @@ def draw_close_x(cr: cairo.Context, cx: float, cy: float, r: float, color: str, 
 
 def draw_minimize_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
     set_cairo_color(cr, color)
-    cr.set_line_width(1.1)
-    cr.move_to(cx - 5.0, cy + 0.5)
-    cr.line_to(cx + 5.0, cy + 0.5)
-    cr.stroke()
+    cr.rectangle(round(cx - 4.0), round(cy), 10.0, 1.0)
+    cr.fill()
 
 
 def draw_maximize_glyph(cr: cairo.Context, cx: float, cy: float, maximized: bool, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.1)
+    _pen(cr, color)
+    x, y = round(cx - 5.0) + 0.5, round(cy - 5.0) + 0.5
     if not maximized:
-        rounded_rect(cr, cx - 4.5, cy - 4.5, 9.0, 9.0, 1.0)
+        rounded_rect(cr, x, y, 9.0, 9.0, 1.5)
         cr.stroke()
-    else:
-        # Restore stacked squares
-        rounded_rect(cr, cx - 4.5, cy - 2.5, 7.0, 7.0, 0.8)
-        cr.stroke()
-        cr.move_to(cx - 2.2, cy - 2.8)
-        cr.line_to(cx - 2.2, cy - 4.5)
-        cr.line_to(cx + 4.5, cy - 4.5)
-        cr.line_to(cx + 4.5, cy + 2.2)
-        cr.line_to(cx + 2.8, cy + 2.2)
-        cr.stroke()
+        return
+    rounded_rect(cr, x, y + 2.0, 7.0, 7.0, 1.5)
+    cr.stroke()
+    cr.move_to(x + 2.0, y)
+    cr.line_to(x + 6.5, y)
+    cr.arc(x + 6.5, y + 2.5, 2.5, -math.pi / 2, 0)
+    cr.line_to(x + 9.0, y + 7.0)
+    cr.stroke()
 
 
 def draw_plus_glyph(cr: cairo.Context, cx: float, cy: float, r: float, color: str):
     set_cairo_color(cr, color)
-    cr.set_line_width(1.25)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_width(1.0)
+    cr.set_line_cap(cairo.LINE_CAP_BUTT)
     cr.move_to(cx - r, cy)
     cr.line_to(cx + r, cy)
     cr.move_to(cx, cy - r)
@@ -190,286 +136,349 @@ def draw_plus_glyph(cr: cairo.Context, cx: float, cy: float, r: float, color: st
     cr.stroke()
 
 
-def draw_chevron(cr: cairo.Context, cx: float, cy: float, direction: str, size: float, color: str, lw: float = 1.2):
-    """direction: 'down', 'up', 'left', 'right'"""
-    set_cairo_color(cr, color)
-    cr.set_line_width(lw)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.set_line_join(cairo.LINE_JOIN_ROUND)
-    h = size * 0.55
-    if direction == "down":
-        cr.move_to(cx - size, cy - h * 0.5)
-        cr.line_to(cx, cy + h * 0.7)
-        cr.line_to(cx + size, cy - h * 0.5)
-    elif direction == "up":
-        cr.move_to(cx - size, cy + h * 0.5)
-        cr.line_to(cx, cy - h * 0.7)
-        cr.line_to(cx + size, cy + h * 0.5)
-    elif direction == "right":
-        cr.move_to(cx - h * 0.5, cy - size)
-        cr.line_to(cx + h * 0.7, cy)
-        cr.line_to(cx - h * 0.5, cy + size)
-    elif direction == "left":
-        cr.move_to(cx + h * 0.5, cy - size)
-        cr.line_to(cx - h * 0.7, cy)
-        cr.line_to(cx + h * 0.5, cy + size)
+def draw_chevron(cr: cairo.Context, cx: float, cy: float, direction: str, size: float, color: str, lw: float = 1.0):
+    """Right-angled arrow head; size is half of its opening. direction: down, up, left or right."""
+    _pen(cr, color, lw)
+    h = size * 0.5
+    pts = {
+        "down": ((-size, -h), (0, h), (size, -h)), "up": ((-size, h), (0, -h), (size, h)),
+        "right": ((-h, -size), (h, 0), (-h, size)), "left": ((h, -size), (-h, 0), (h, size)),
+    }[direction]
+    _poly(cr, cx, cy, *pts)
     cr.stroke()
 
 
 def draw_back_arrow(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.3)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.set_line_join(cairo.LINE_JOIN_ROUND)
-    cr.move_to(cx + 5.5, cy)
-    cr.line_to(cx - 5.5, cy)
-    cr.move_to(cx - 1.0, cy - 4.5)
-    cr.line_to(cx - 5.5, cy)
-    cr.line_to(cx - 1.0, cy + 4.5)
+    _pen(cr, color)
+    _poly(cr, cx, cy, (5.5, 0.0), (-5.5, 0.0))
+    _poly(cr, cx, cy, (-1.0, -4.5), (-5.5, 0.0), (-1.0, 4.5))
     cr.stroke()
 
 
 def draw_gear_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    """Render Settings gear icon directly from assets/icone-engrenagem-monocromatico.svg."""
-    vw, vh, paths, circles = _load_gear_svg()
-    cr.save()
-    cr.new_path()
-    target = 23.0  # 64x64 viewBox -> ~14px visual diameter at 100% DPI
-    scale = target / vw
-    cr.translate(cx - target / 2.0, cy - (target * vh / vw) / 2.0)
-    cr.scale(scale, scale)
-    set_cairo_color(cr, color)
-    cr.set_line_width(2.6)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.set_line_join(cairo.LINE_JOIN_ROUND)
-
-    for tokens in paths:
-        i = 0
-        cmd = None
-        cur_x, cur_y = 0.0, 0.0
-        while i < len(tokens):
-            tok = tokens[i]
-            if tok.isalpha():
-                cmd = tok
-                i += 1
-                if cmd in ("Z", "z"):
-                    cr.close_path()
-                continue
-            if cmd == "M":
-                cur_x, cur_y = float(tokens[i]), float(tokens[i + 1])
-                cr.move_to(cur_x, cur_y)
-                i += 2
-                cmd = "L"
-            elif cmd == "L":
-                cur_x, cur_y = float(tokens[i]), float(tokens[i + 1])
-                cr.line_to(cur_x, cur_y)
-                i += 2
-            elif cmd == "A":
-                rx, ry = float(tokens[i]), float(tokens[i + 1])
-                rot = float(tokens[i + 2])
-                large, sweep = int(float(tokens[i + 3])), int(float(tokens[i + 4]))
-                nx, ny = float(tokens[i + 5]), float(tokens[i + 6])
-                _svg_arc_to_cairo(cr, cur_x, cur_y, rx, ry, rot, large, sweep, nx, ny)
-                cur_x, cur_y = nx, ny
-                i += 7
+    """Settings gear: six rounded teeth around a small hub."""
+    _pen(cr, color)
+    outer, inner, half = 7.0, 5.0, math.radians(13)
+    for i in range(6):
+        a = math.radians(60 * i - 90)
+        for ang, rad in ((a - half * 1.7, inner), (a - half, outer), (a + half, outer), (a + half * 1.7, inner)):
+            x, y = cx + rad * math.cos(ang), cy + rad * math.sin(ang)
+            if i == 0 and rad == inner and ang < a:
+                cr.move_to(x, y)
             else:
-                i += 1
-        cr.stroke()
-
-    for ccx, ccy, ccr in circles:
-        cr.new_sub_path()
-        cr.arc(ccx, ccy, ccr, 0, 2 * math.pi)
-        cr.stroke()
-
-    cr.restore()
+                cr.line_to(x, y)
+    cr.close_path()
+    cr.stroke()
+    _circle(cr, cx, cy, 1.8)
+    cr.stroke()
 
 
 def draw_search_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    cr.save()
-    cr.new_path()
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.25)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.new_sub_path()
-    cr.arc(cx - 1.2, cy - 1.2, 4.2, 0, 2 * math.pi)
+    _pen(cr, color)
+    _circle(cr, cx - 1.0, cy - 1.0, 4.0)
     cr.stroke()
-    cr.move_to(cx + 1.8, cy + 1.8)
-    cr.line_to(cx + 5.2, cy + 5.2)
+    _poly(cr, cx, cy, (2.0, 2.0), (5.0, 5.0))
     cr.stroke()
-    cr.restore()
 
 
 def draw_sliders_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    cr.save()
-    cr.new_path()
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.2)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    # Top line + knob left
-    cr.move_to(cx - 6, cy - 3); cr.line_to(cx - 3, cy - 3)
-    cr.move_to(cx + 0.5, cy - 3); cr.line_to(cx + 6, cy - 3)
-    cr.stroke()
-    cr.new_sub_path()
-    cr.arc(cx - 1.2, cy - 3, 1.7, 0, 2 * math.pi); cr.stroke()
-    # Bottom line + knob right
-    cr.move_to(cx - 6, cy + 3); cr.line_to(cx + 0.5, cy + 3)
-    cr.move_to(cx + 4, cy + 3); cr.line_to(cx + 6, cy + 3)
-    cr.stroke()
-    cr.new_sub_path()
-    cr.arc(cx + 2.2, cy + 3, 1.7, 0, 2 * math.pi); cr.stroke()
-    cr.restore()
+    _pen(cr, color)
+    for y, knob in ((-4.0, 2.5), (5.0, -2.5)):
+        _poly(cr, cx, cy, (-7.5, y), (knob - 2.0, y))
+        _poly(cr, cx, cy, (knob + 2.0, y), (7.5, y))
+        cr.stroke()
+        _circle(cr, cx + knob, cy + y, 2.0)
+        cr.stroke()
 
 
 def draw_bullet_list_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    cr.save()
-    cr.new_path()
     set_cairo_color(cr, color)
-    cr.set_line_width(1.25)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    for dy in (-4.0, 0.0, 4.0):
-        cr.new_sub_path()
-        cr.arc(cx - 5.0, cy + dy, 0.9, 0, 2 * math.pi)
-        cr.fill()
-        cr.move_to(cx - 2.0, cy + dy)
-        cr.line_to(cx + 6.0, cy + dy)
-        cr.stroke()
-    cr.restore()
+    for dy in (-4.0, -0.5, 3.0):
+        cr.rectangle(cx - 7.0, cy + dy - 0.25, 1.5, 1.5)
+        cr.rectangle(cx - 3.5, cy + dy, 10.5, 1.0)
+    cr.fill()
 
 
 def draw_link_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.25)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    rounded_rect(cr, cx - 6.5, cy - 2.8, 6.0, 5.6, 2.5)
-    cr.stroke()
-    rounded_rect(cr, cx + 0.5, cy - 2.8, 6.0, 5.6, 2.5)
-    cr.stroke()
-    cr.move_to(cx - 2.2, cy)
-    cr.line_to(cx + 2.2, cy)
+    _pen(cr, color)
+    for side in (-1, 1):
+        cr.save()
+        cr.translate(cx, cy)
+        cr.scale(side, 1)
+        cr.new_sub_path()
+        cr.move_to(1.5, -4.0)
+        cr.line_to(3.0, -4.0)
+        cr.arc(3.0, 0.0, 4.0, -math.pi / 2, math.pi / 2)
+        cr.line_to(1.5, 4.0)
+        cr.restore()
+        cr.stroke()
+    _poly(cr, cx, cy, (-3.0, 0.0), (3.0, 0.0))
     cr.stroke()
 
 
 def draw_table_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.15)
-    rounded_rect(cr, cx - 5.5, cy - 4.8, 11.0, 9.6, 1.2)
-    cr.stroke()
-    cr.move_to(cx - 5.5, cy - 1.5); cr.line_to(cx + 5.5, cy - 1.5)
-    cr.move_to(cx - 5.5, cy + 1.8); cr.line_to(cx + 5.5, cy + 1.8)
-    cr.move_to(cx - 0.5, cy - 4.8); cr.line_to(cx - 0.5, cy + 4.8)
+    _pen(cr, color)
+    rounded_rect(cr, cx - 6.0, cy - 6.0, 12.0, 12.0, 2.0)
+    _poly(cr, cx, cy, (-6.0, 0.0), (6.0, 0.0))
+    _poly(cr, cx, cy, (0.0, -6.0), (0.0, 6.0))
     cr.stroke()
 
 
 def draw_clear_format_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.2)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.set_line_join(cairo.LINE_JOIN_ROUND)
-    # Small 'A' top-left
-    cr.move_to(cx - 5.8, cy + 2.5); cr.line_to(cx - 3.3, cy - 4.5); cr.line_to(cx - 0.8, cy + 2.5)
-    cr.move_to(cx - 4.9, cy + 0.3); cr.line_to(cx - 1.7, cy + 0.3)
+    _pen(cr, color)
+    # "Ab" cut short by an eraser
+    _poly(cr, cx, cy, (-6.5, 1.8), (-3.6, -6.2), (-0.9, 1.0))
+    _poly(cr, cx, cy, (-5.5, -1.0), (-1.7, -1.0))
+    _poly(cr, cx, cy, (0.7, -6.4), (0.7, -0.8))
     cr.stroke()
-    # Eraser bottom-right
+    cr.arc(cx + 3.0, cy - 2.2, 2.3, math.pi * 1.05, math.pi * 2.2)
+    cr.stroke()
     cr.save()
-    cr.translate(cx + 2.5, cy + 2.2)
+    cr.translate(cx + 2.6, cy + 2.9)
     cr.rotate(-math.pi / 4.0)
-    rounded_rect(cr, -3.2, -1.8, 6.4, 3.6, 0.7)
-    cr.stroke()
+    rounded_rect(cr, -4.2, -2.4, 8.4, 4.8, 1.2)
+    cr.move_to(-1.2, -2.4)
+    cr.line_to(-1.2, 2.4)
     cr.restore()
+    cr.stroke()
+    _poly(cr, cx, cy, (2.6, 6.4), (6.2, 6.4))
+    cr.stroke()
 
 
 def draw_writing_tools_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.2)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.set_line_join(cairo.LINE_JOIN_ROUND)
-    # Pen diagonal
-    cr.move_to(cx - 4.5, cy + 4.5)
-    cr.line_to(cx - 3.2, cy + 1.5)
-    cr.line_to(cx + 2.5, cy - 4.2)
-    cr.line_to(cx + 4.5, cy - 2.2)
-    cr.line_to(cx - 1.2, cy + 3.5)
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-4.0, 6.0), (-3.2, 2.8), (3.6, -4.0))
+    cr.curve_to(cx + 4.4, cy - 4.8, cx + 6.6, cy - 2.6, cx + 5.8, cy - 1.8)
+    cr.line_to(cx - 0.9, cy + 5.0)
     cr.close_path()
     cr.stroke()
-    # Small sparkle
-    cr.move_to(cx - 4.5, cy - 4.2); cr.line_to(cx - 4.5, cy - 1.8)
-    cr.move_to(cx - 5.7, cy - 3.0); cr.line_to(cx - 3.3, cy - 3.0)
+    _poly(cr, cx, cy, (-1.0, 2.9), (3.8, -1.9))
     cr.stroke()
+    _sparkle(cr, cx - 3.9, cy - 4.0, 2.8)
+    _sparkle(cr, cx - 1.6, cy + 0.2, 1.9)
+    cr.fill()
 
 
 def draw_megaphone_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.2)
-    cr.set_line_join(cairo.LINE_JOIN_ROUND)
-    cr.move_to(cx - 5.0, cy - 1.5)
-    cr.line_to(cx - 2.0, cy - 1.5)
-    cr.line_to(cx + 4.0, cy - 4.8)
-    cr.line_to(cx + 4.0, cy + 4.2)
-    cr.line_to(cx - 2.0, cy + 1.2)
-    cr.line_to(cx - 5.0, cy + 1.2)
-    cr.close_path()
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-6.5, -2.0), (6.5, -6.0), (6.5, 5.5), (-6.5, 2.0), close=True)
     cr.stroke()
-    cr.move_to(cx - 2.5, cy + 1.4)
-    cr.line_to(cx - 1.5, cy + 4.8)
+    cr.move_to(cx - 4.3, cy + 2.7)
+    cr.curve_to(cx - 4.3, cy + 6.6, cx + 0.8, cy + 6.8, cx + 1.4, cy + 4.3)
     cr.stroke()
 
 
 def draw_checkmark_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.4)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.set_line_join(cairo.LINE_JOIN_ROUND)
-    cr.move_to(cx - 4.2, cy + 0.2)
-    cr.line_to(cx - 1.2, cy + 3.2)
-    cr.line_to(cx + 4.5, cy - 3.2)
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-4.5, 0.3), (-1.5, 3.3), (4.5, -3.0))
     cr.stroke()
 
 
 def draw_trash_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.2)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.move_to(cx - 5.0, cy - 3.5); cr.line_to(cx + 5.0, cy - 3.5)
-    cr.move_to(cx - 2.0, cy - 3.5); cr.line_to(cx - 2.0, cy - 5.2); cr.line_to(cx + 2.0, cy - 5.2); cr.line_to(cx + 2.0, cy - 3.5)
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-6.5, -5.0), (6.5, -5.0))
+    _poly(cr, cx, cy, (-5.3, -5.0), (-4.2, 6.0), (-3.2, 7.0), (3.2, 7.0), (4.2, 6.0), (5.3, -5.0))
+    _poly(cr, cx, cy, (-1.5, -2.0), (-1.5, 4.0))
+    _poly(cr, cx, cy, (1.5, -2.0), (1.5, 4.0))
     cr.stroke()
-    rounded_rect(cr, cx - 3.8, cy - 3.5, 7.6, 8.8, 1.0)
-    cr.stroke()
-    cr.move_to(cx - 1.4, cy - 1.2); cr.line_to(cx - 1.4, cy + 3.2)
-    cr.move_to(cx + 1.4, cy - 1.2); cr.line_to(cx + 1.4, cy + 3.2)
+    cr.arc(cx, cy - 5.0, 2.0, math.pi, 0)
     cr.stroke()
 
 
 def draw_scissors_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    cr.save()
-    cr.new_path()
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.15)
-    cr.set_line_cap(cairo.LINE_CAP_ROUND)
-    cr.new_sub_path(); cr.arc(cx - 3.2, cy + 3.2, 2.0, 0, 2 * math.pi); cr.stroke()
-    cr.new_sub_path(); cr.arc(cx + 3.2, cy + 3.2, 2.0, 0, 2 * math.pi); cr.stroke()
-    cr.move_to(cx - 2.0, cy + 1.6); cr.line_to(cx + 3.2, cy - 4.8)
-    cr.move_to(cx + 2.0, cy + 1.6); cr.line_to(cx - 3.2, cy - 4.8)
-    cr.stroke()
-    cr.restore()
+    _pen(cr, color)
+    for side in (-1, 1):
+        _circle(cr, cx + side * 4.0, cy + 4.5, 2.4)
+        cr.stroke()
+        _poly(cr, cx, cy, (side * 2.7, 2.4), (side * -4.0, -7.5))
+        cr.stroke()
 
 
 def draw_copy_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.15)
-    rounded_rect(cr, cx - 2.0, cy - 5.0, 6.8, 8.2, 1.0)
+    _pen(cr, color)
+    rounded_rect(cr, cx - 1.5, cy - 6.5, 8.0, 11.0, 2.0)
     cr.stroke()
-    cr.move_to(cx - 2.2, cy - 2.8)
-    cr.line_to(cx - 4.8, cy - 2.8)
-    cr.line_to(cx - 4.8, cy + 5.2)
-    cr.line_to(cx + 2.0, cy + 5.2)
-    cr.line_to(cx + 2.0, cy + 3.2)
+    cr.move_to(cx - 3.8, cy - 4.5)
+    cr.curve_to(cx - 5.6, cy - 4.2, cx - 6.5, cy - 3.4, cx - 6.5, cy - 2.0)
+    cr.line_to(cx - 6.5, cy + 3.5)
+    cr.curve_to(cx - 6.5, cy + 5.6, cx - 5.4, cy + 6.5, cx - 3.5, cy + 6.5)
+    cr.line_to(cx + 1.5, cy + 6.5)
     cr.stroke()
 
 
 def draw_paste_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
-    set_cairo_color(cr, color)
-    cr.set_line_width(1.15)
-    rounded_rect(cr, cx - 4.5, cy - 3.8, 9.0, 9.2, 1.1)
+    _pen(cr, color)
+    cr.move_to(cx - 2.5, cy + 7.0)
+    cr.line_to(cx - 5.0, cy + 7.0)
+    cr.arc(cx - 5.0, cy + 5.5, 1.5, math.pi / 2, math.pi)
+    cr.line_to(cx - 6.5, cy - 4.5)
+    cr.arc(cx - 5.0, cy - 4.5, 1.5, math.pi, 1.5 * math.pi)
+    cr.line_to(cx - 3.5, cy - 6.0)
+    cr.move_to(cx + 2.5, cy - 6.0)
+    cr.arc(cx + 4.0, cy - 4.5, 1.5, -math.pi / 2, 0)
     cr.stroke()
-    rounded_rect(cr, cx - 2.0, cy - 5.2, 4.0, 2.4, 0.8)
+    rounded_rect(cr, cx - 3.5, cy - 7.5, 6.0, 2.5, 1.2)
+    rounded_rect(cr, cx - 0.5, cy - 2.5, 7.5, 9.5, 1.5)
+    cr.stroke()
+
+
+def draw_italic_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-1.5, -6.0), (5.5, -6.0))
+    _poly(cr, cx, cy, (-5.5, 6.0), (1.5, 6.0))
+    _poly(cr, cx, cy, (2.2, -6.0), (-2.2, 6.0))
+    cr.stroke()
+
+
+def draw_strike_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    cr.move_to(cx + 4.3, cy - 3.6)
+    cr.curve_to(cx + 3.8, cy - 5.2, cx + 2.2, cy - 6.0, cx, cy - 6.0)
+    cr.curve_to(cx - 2.6, cy - 6.0, cx - 4.4, cy - 4.9, cx - 4.4, cy - 3.0)
+    cr.curve_to(cx - 4.4, cy - 1.6, cx - 3.6, cy - 0.7, cx - 2.2, cy)
+    cr.move_to(cx + 2.6, cy)
+    cr.curve_to(cx + 3.9, cy + 0.8, cx + 4.6, cy + 1.7, cx + 4.6, cy + 3.0)
+    cr.curve_to(cx + 4.6, cy + 4.9, cx + 2.7, cy + 6.0, cx, cy + 6.0)
+    cr.curve_to(cx - 2.6, cy + 6.0, cx - 4.3, cy + 5.1, cx - 4.7, cy + 3.4)
+    _poly(cr, cx, cy, (-5.8, 0.0), (5.8, 0.0))
+    cr.stroke()
+
+
+def draw_select_all_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    cr.set_line_cap(cairo.LINE_CAP_BUTT)
+    cr.set_dash([2.5, 1.5], 1.0)
+    rounded_rect(cr, cx - 7.5, cy - 7.5, 15.0, 15.0, 1.5)
+    cr.stroke()
+    cr.set_dash([])
+    for dx in (-4.5, 1.5):
+        for dy in (-4.5, 1.5):
+            rounded_rect(cr, cx + dx, cy + dy, 3.0, 3.0, 0.8)
+    cr.stroke()
+
+
+def draw_undo_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-6.0, -7.0), (-6.0, -2.0), (-1.0, -2.0))
+    cr.move_to(cx - 6.0, cy - 2.0)
+    cr.line_to(cx - 2.0, cy - 5.6)
+    cr.curve_to(cx + 0.6, cy - 7.8, cx + 6.0, cy - 7.0, cx + 6.4, cy - 2.6)
+    cr.curve_to(cx + 6.6, cy - 0.6, cx + 5.6, cy + 0.8, cx + 4.4, cy + 2.0)
+    cr.line_to(cx - 1.5, cy + 7.5)
+    cr.stroke()
+
+
+def draw_clock_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    _circle(cr, cx, cy, 7.0)
+    _poly(cr, cx, cy, (0.0, -4.0), (0.0, 0.5), (3.0, 0.5))
+    cr.stroke()
+
+
+def draw_palette_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    cr.move_to(cx + 0.8, cy + 3.4)
+    cr.curve_to(cx + 0.2, cy + 5.0, cx + 1.0, cy + 7.2, cx + 3.0, cy + 7.0)
+    cr.curve_to(cx + 6.2, cy + 6.6, cx + 7.6, cy + 2.6, cx + 7.0, cy - 0.8)
+    cr.curve_to(cx + 6.2, cy - 5.2, cx + 2.0, cy - 7.6, cx - 2.0, cy - 6.8)
+    cr.curve_to(cx - 5.6, cy - 6.0, cx - 7.6, cy - 2.6, cx - 7.0, cy + 0.2)
+    cr.curve_to(cx - 6.4, cy + 2.6, cx - 4.2, cy + 2.2, cx - 2.4, cy + 1.8)
+    cr.curve_to(cx - 0.6, cy + 1.4, cx + 1.4, cy + 1.8, cx + 0.8, cy + 3.4)
+    cr.close_path()
+    cr.stroke()
+    for x, y in ((-3.6, -2.4), (-0.6, -4.2), (2.8, -3.0), (4.0, 0.4), (3.4, 3.6)):
+        _circle(cr, cx + x, cy + y, 0.95)
+    cr.fill()
+
+
+def draw_font_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    """Small and large A, side by side."""
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-7.0, 2.5), (-3.8, -6.5), (-1.6, -0.5))
+    _poly(cr, cx, cy, (-5.8, -0.8), (-2.4, -0.8))
+    _poly(cr, cx, cy, (-1.6, 7.0), (2.8, -4.5), (7.2, 7.0))
+    _poly(cr, cx, cy, (0.0, 3.0), (5.6, 3.0))
+    cr.stroke()
+
+
+def draw_wrap_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-7.0, -4.5), (7.0, -4.5))
+    _poly(cr, cx, cy, (-7.0, 4.5), (-1.0, 4.5))
+    cr.stroke()
+    cr.move_to(cx - 7.0, cy)
+    cr.line_to(cx + 4.7, cy)
+    cr.arc(cx + 4.7, cy + 2.25, 2.25, -math.pi / 2, math.pi / 2)
+    cr.line_to(cx + 1.8, cy + 4.5)
+    _poly(cr, cx, cy, (3.8, 2.5), (1.8, 4.5), (3.8, 6.5))
+    cr.stroke()
+
+
+def draw_format_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    """Pencil crossed with a brush."""
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-7.0, 7.0), (-5.8, 3.4), (4.4, -6.8), (6.8, -4.4), (-3.4, 5.8), close=True)
+    cr.stroke()
+    _poly(cr, cx, cy, (-1.8, -3.6), (-4.6, -6.6), (-6.8, -4.4), (-3.8, -1.6))
+    _poly(cr, cx, cy, (1.8, 3.8), (3.6, 5.6), (7.0, 7.0), (5.8, 3.4), (4.0, 1.6))
+    cr.stroke()
+
+
+def draw_open_external_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    rounded_rect(cr, cx - 6.0, cy - 6.5, 12.5, 11.0, 2.0)
+    cr.stroke()
+    _poly(cr, cx, cy, (-2.0, 1.5), (3.0, -3.5))
+    _poly(cr, cx, cy, (-0.5, -3.5), (3.0, -3.5), (3.0, 0.0))
+    cr.move_to(cx - 7.8, cy - 3.5)
+    cr.line_to(cx - 7.8, cy + 4.0)
+    cr.arc_negative(cx - 5.3, cy + 4.2, 2.5, math.pi, math.pi / 2)
+    cr.line_to(cx + 4.0, cy + 6.7)
+    cr.stroke()
+
+
+def draw_window_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    """Window with one tab."""
+    _pen(cr, color)
+    rounded_rect(cr, cx - 6.5, cy - 6.5, 13.0, 13.0, 2.0)
+    _poly(cr, cx, cy, (-1.5, -6.5), (-1.5, -3.5), (6.5, -3.5))
+    cr.stroke()
+
+
+def draw_status_bar_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    rounded_rect(cr, cx - 6.5, cy - 6.5, 13.0, 13.0, 2.0)
+    _poly(cr, cx, cy, (-6.5, 3.5), (6.5, 3.5))
+    cr.stroke()
+
+
+def draw_globe_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    _pen(cr, color)
+    _circle(cr, cx, cy, 7.0)
+    _poly(cr, cx, cy, (-6.6, -2.5), (6.6, -2.5))
+    _poly(cr, cx, cy, (-6.6, 2.5), (6.6, 2.5))
+    cr.save()
+    cr.translate(cx, cy)
+    cr.scale(0.45, 1.0)
+    _circle(cr, 0, 0, 7.0)
+    cr.restore()
+    cr.stroke()
+
+
+def draw_formatted_view_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    """Two capital A of different sizes: the formatted Markdown view."""
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-6.0, 4.5), (-3.6, -1.5), (-1.2, 4.5))
+    _poly(cr, cx, cy, (-5.2, 2.5), (-2.0, 2.5))
+    _poly(cr, cx, cy, (-1.2, 4.5), (2.4, -5.5), (6.0, 4.5))
+    _poly(cr, cx, cy, (0.0, 1.5), (4.8, 1.5))
+    cr.stroke()
+
+
+def draw_syntax_view_glyph(cr: cairo.Context, cx: float, cy: float, color: str):
+    """M and a down arrow: the Markdown source view."""
+    _pen(cr, color)
+    _poly(cr, cx, cy, (-6.5, 4.0), (-6.5, -4.0), (-3.5, 0.0), (-0.5, -4.0), (-0.5, 4.0))
+    _poly(cr, cx, cy, (4.0, -4.0), (4.0, 4.0))
+    _poly(cr, cx, cy, (1.8, 1.8), (4.0, 4.0), (6.2, 1.8))
     cr.stroke()

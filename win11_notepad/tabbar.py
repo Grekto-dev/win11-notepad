@@ -1,26 +1,31 @@
-"""Custom Windows 11 Title Bar + Tab Strip (41px tall, 8px top-rounded active tab, caption buttons)."""
+"""Custom Windows 11 Title Bar + Tab Strip (41px tall, 32px maximized, 8px top-rounded active tab)."""
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo
 from .theme import ease_out_cubic, set_cairo_color, rounded_rect, top_rounded_rect
 from .i18n import tr
+from .tooltip import attach_tooltip
 from . import icons
 
 
 class Win11TabBar(Gtk.DrawingArea):
     HEIGHT = 41
-    TAB_TOP = 10
+    HEIGHT_MAXIMIZED = 32
+    TAB_LEFT = 48
+    TAB_GAP = 1
     TAB_MAX_W = 238
     TAB_MIN_W = 92
     CAPTION_W = 46
-    CAPTION_H = 32
+    CAPTION_H = 29
     NEW_TAB_W = 32
 
     def __init__(self, win_ctrl):
         super().__init__()
         self.ctrl = win_ctrl
-        self.set_size_request(-1, self.HEIGHT)
+        self.height = self.HEIGHT
+        self.tab_top = self.HEIGHT - 31
+        self.set_size_request(-1, self.height)
         self.add_events(
             Gdk.EventMask.POINTER_MOTION_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
@@ -33,6 +38,8 @@ class Win11TabBar(Gtk.DrawingArea):
         self.connect("button-press-event", self._on_press)
         self.connect("button-release-event", self._on_release)
 
+        attach_tooltip(self, self._tooltip_at)
+
         self._hover_tab = -1
         self._hover_close = -1
         self._hover_new = False
@@ -41,6 +48,37 @@ class Win11TabBar(Gtk.DrawingArea):
         self._drag_tab_idx = -1
         self._drag_start_x = 0.0
         self._drag_moved = False
+
+    def set_compact(self, compact: bool):
+        """Maximized windows lose the space above the tabs."""
+        self.height = self.HEIGHT_MAXIMIZED if compact else self.HEIGHT
+        self.tab_top = 0 if compact else self.HEIGHT - 31
+        self.set_size_request(-1, self.height)
+        self.queue_draw()
+
+    @staticmethod
+    def _close_rect(tab_rect):
+        tx, ty, tw, _ = tab_rect
+        return tx + tw - 36, ty + 2, 32, 24
+
+    @staticmethod
+    def _inside(x, y, rect) -> bool:
+        return rect[0] <= x < rect[0] + rect[2] and rect[1] <= y < rect[1] + rect[3]
+
+    def _tooltip_at(self, x, y):
+        lang = self.ctrl.lang
+        if self.ctrl.in_settings or self._drag_moved:
+            return None
+        rects, nb = self._compute_layout(self.get_allocated_width())
+        if self._inside(x, y, nb):
+            return tr(lang, "tip_new_tab"), nb
+        for idx, r in enumerate(rects):
+            if self._inside(x, y, r):
+                if self._inside(x, y, self._close_rect(r)):
+                    return tr(lang, "tip_close_tab"), self._close_rect(r)
+                doc = self.ctrl.tabs[idx]
+                return doc.file_path or doc.get_display_title(lang), r
+        return None
 
     def _caption_rects(self, w: int):
         if self.ctrl.use_system_title_bar:
@@ -54,19 +92,18 @@ class Win11TabBar(Gtk.DrawingArea):
 
     def _compute_layout(self, w: int):
         tabs = self.ctrl.tabs
-        left_start = 46.0  # 12px pad + 16px icon + 18px gap
         cap_space = 0 if self.ctrl.use_system_title_bar else self.CAPTION_W * 3
         right_limit = w - cap_space - self.NEW_TAB_W - 14
-        avail = max(120.0, right_limit - left_start)
+        avail = max(120.0, right_limit - self.TAB_LEFT)
         count = max(1, sum(max(0.05, t.anim_width_scale) for t in tabs))
-        base_w = min(self.TAB_MAX_W, max(self.TAB_MIN_W, avail / count))
+        base_w = int(min(self.TAB_MAX_W, max(self.TAB_MIN_W, avail / count - self.TAB_GAP)))
         rects = []
-        x = left_start
+        x = float(self.TAB_LEFT)
         for t in tabs:
             tw = base_w * t.anim_width_scale
-            rects.append((x, self.TAB_TOP, tw, self.HEIGHT - self.TAB_TOP))
-            x += tw
-        new_btn = (x + 4, self.TAB_TOP + 2, 30, 27)
+            rects.append((x, self.tab_top, tw, self.height - self.tab_top))
+            x += tw + self.TAB_GAP * t.anim_width_scale
+        new_btn = (round(x) + 6, self.tab_top + 5, self.NEW_TAB_W, 24)
         return rects, new_btn
 
     def _on_leave(self, *_):
@@ -101,16 +138,14 @@ class Win11TabBar(Gtk.DrawingArea):
         self._hover_cap = None
 
         if self.ctrl.in_settings:
-            if 8 <= x <= 44 and 5 <= y <= 37:
+            if 4 <= x <= 40 and 0 <= y <= 38:
                 self._hover_cap = "back"
         else:
             rects, nb = self._compute_layout(w)
             for idx, (tx, ty, tw, th) in enumerate(rects):
                 if tx <= x <= tx + tw and ty <= y <= ty + th:
                     self._hover_tab = idx
-                    cx = tx + tw - 20
-                    cy = ty + th / 2.0
-                    if abs(x - cx) <= 11 and abs(y - cy) <= 11:
+                    if self._inside(x, y, self._close_rect(rects[idx])):
                         self._hover_close = idx
                     break
             if nb[0] <= x <= nb[0] + nb[2] and nb[1] <= y <= nb[1] + nb[3]:
@@ -137,7 +172,7 @@ class Win11TabBar(Gtk.DrawingArea):
                 return True
 
         if self.ctrl.in_settings:
-            if 8 <= x <= 44 and 5 <= y <= 37 and event.button == 1:
+            if 4 <= x <= 40 and 0 <= y <= 38 and event.button == 1:
                 self._pressed_cap = "back"
                 self.queue_draw()
                 return True
@@ -165,9 +200,7 @@ class Win11TabBar(Gtk.DrawingArea):
                     self.ctrl.show_tab_context_menu(idx, event)
                     return True
                 if event.button == 1:
-                    cx = tx + tw - 20
-                    cy = ty + th / 2.0
-                    if abs(x - cx) <= 11 and abs(y - cy) <= 11:
+                    if self._inside(x, y, self._close_rect(rects[idx])):
                         self.ctrl.close_tab(idx)
                         return True
                     self.ctrl.select_tab(idx)
@@ -194,7 +227,7 @@ class Win11TabBar(Gtk.DrawingArea):
         self._pressed_cap = None
         w = self.get_allocated_width()
         x, y = event.x, event.y
-        if cap == "back" and 8 <= x <= 44 and 5 <= y <= 37:
+        if cap == "back" and 4 <= x <= 40 and 0 <= y <= 38:
             self.ctrl.close_settings()
         else:
             for name, (rx, ry, rw, rh) in self._caption_rects(w).items():
@@ -211,9 +244,11 @@ class Win11TabBar(Gtk.DrawingArea):
 
     def _on_draw(self, widget, cr):
         w = self.get_allocated_width()
-        h = self.HEIGHT
+        h = self.height
         p = self.ctrl.palette
-        focused = self.ctrl.is_active()
+        layer = p["layer_bg"] if self.ctrl.looks_active else p["layer_inactive"]
+        mid = self.tab_top + 16
+        focused = self.ctrl.looks_active
 
         # Titlebar backdrop
         set_cairo_color(cr, p["titlebar_bg"] if focused else p["titlebar_inactive"])
@@ -224,20 +259,19 @@ class Win11TabBar(Gtk.DrawingArea):
             # Back arrow + icon + Bloco de notas
             if self._hover_cap == "back":
                 set_cairo_color(cr, p["btn_hover"])
-                rounded_rect(cr, 8, 5, 34, 30, 4.0)
+                rounded_rect(cr, 4, mid - 21, 32, 32, 4.0)
                 cr.fill()
-            icons.draw_back_arrow(cr, 25, 20, p["text_primary"])
-            icons.draw_notepad_app_icon(cr, 50, 12, 16)
+            icons.draw_back_arrow(cr, 19.5, mid - 5.5, p["text_primary"])
+            icons.draw_notepad_app_icon(cr, 48, mid - 14, 16)
             layout = PangoCairo.create_layout(cr)
-            layout.set_font_description(Pango.FontDescription("Segoe UI Variable 12.5px"))
+            layout.set_font_description(Pango.FontDescription("Segoe UI Variable 12px"))
             layout.set_text(tr(self.ctrl.lang, "app_title"), -1)
             _, lh = layout.get_pixel_size()
             set_cairo_color(cr, p["text_primary"] if focused else p["text_muted"])
-            cr.move_to(74, 20 - lh / 2.0)
+            cr.move_to(80, mid - 6 - lh / 2.0)
             PangoCairo.show_layout(cr, layout)
         else:
-            # Notepad app icon on left (exact 1920x1080 Win11 measurement: x=16, y=16)
-            icons.draw_notepad_app_icon(cr, 16, 16, 16)
+            icons.draw_notepad_app_icon(cr, 16, mid - 10, 16)
 
             rects, nb = self._compute_layout(w)
             active_idx = self.ctrl.active_idx
@@ -251,23 +285,23 @@ class Win11TabBar(Gtk.DrawingArea):
                         continue
                     t = tabs[idx]
                     if is_act:
-                        set_cairo_color(cr, p["tab_active_bg"])
+                        set_cairo_color(cr, layer)
                         top_rounded_rect(cr, tx, ty, tw, th + 1, 8.0)
                         cr.fill()
                     else:
                         if idx == self._hover_tab:
                             set_cairo_color(cr, p["tab_hover_bg"])
-                            top_rounded_rect(cr, tx + 2, ty + 1, tw - 4, th - 3, 6.0)
+                            top_rounded_rect(cr, tx, ty, tw, th, 8.0)
                             cr.fill()
                         # Vertical divider between consecutive inactive tabs
                         if idx + 1 < len(tabs) and (idx + 1) != active_idx and idx != self._hover_tab and (idx + 1) != self._hover_tab:
                             set_cairo_color(cr, p["tab_divider"])
-                            cr.rectangle(tx + tw - 1, ty + 7, 1.0, 16.0)
+                            cr.rectangle(tx + tw, ty + 7, 1.0, 16.0)
                             cr.fill()
 
                     # Title text
                     cr.save()
-                    cr.rectangle(tx + 12, ty, max(10, tw - 44), th)
+                    cr.rectangle(tx + 7, ty, max(10, tw - 44), th)
                     cr.clip()
                     layout = PangoCairo.create_layout(cr)
                     wt = "SemiBold " if is_act else ""
@@ -277,28 +311,28 @@ class Win11TabBar(Gtk.DrawingArea):
                     layout.set_width(int(max(10, tw - 46) * Pango.SCALE))
                     _, lh = layout.get_pixel_size()
                     set_cairo_color(cr, p["text_primary"] if is_act else p["text_secondary"])
-                    cr.move_to(tx + 14, ty + (th - lh) / 2.0)
+                    cr.move_to(tx + 8, round(ty + (31 - lh) / 2.0))
                     PangoCairo.show_layout(cr, layout)
                     cr.restore()
 
                     # Modified dot or Close 'x'
                     if tw >= 64:
-                        cx = tx + tw - 20
-                        cy = ty + th / 2.0
+                        cx = round(tx + tw) - 20.5
+                        cy = ty + 14.5
                         if idx == self._hover_close:
                             set_cairo_color(cr, p["btn_hover"])
-                            rounded_rect(cr, cx - 10, cy - 10, 20, 20, 4.0)
+                            rounded_rect(cr, *self._close_rect((round(tx), ty, round(tw), th)), 4.0)
                             cr.fill()
                         show_dot = t.modified and (idx != self._hover_tab) and (idx != self._hover_close)
                         if show_dot:
-                            set_cairo_color(cr, p["text_secondary"] if is_act else p["text_muted"])
+                            set_cairo_color(cr, p["text_muted"])
                             cr.new_sub_path()
                             cr.arc(cx, cy, 3.0, 0, 6.28318)
                             cr.fill()
                         else:
                             if is_act or idx == self._hover_tab or idx == self._hover_close:
                                 col = p["text_primary"] if is_act else p["text_secondary"]
-                                icons.draw_close_x(cr, cx, cy, 3.6, col, lw=1.1)
+                                icons.draw_close_x(cr, cx, cy, 4.0, col, lw=1.0)
 
             # '+' New Tab button
             nx, ny, nw, nh = nb
@@ -306,7 +340,7 @@ class Win11TabBar(Gtk.DrawingArea):
                 set_cairo_color(cr, p["btn_hover"])
                 rounded_rect(cr, nx, ny, nw, nh, 4.0)
                 cr.fill()
-            icons.draw_plus_glyph(cr, nx + nw / 2.0, ny + nh / 2.0, 4.5, p["text_secondary"])
+            icons.draw_plus_glyph(cr, nx + nw / 2.0 - 0.5, ny + 11.5, 5.0, p["text_primary"])
 
         # Caption buttons (top-right)
         for name, (rx, ry, rw, rh) in self._caption_rects(w).items():
@@ -322,7 +356,7 @@ class Win11TabBar(Gtk.DrawingArea):
                     cr.rectangle(rx, ry, rw, rh)
                     cr.fill()
                 fg = "#ffffff" if (hov or prs) else (p["text_primary"] if focused else p["text_muted"])
-                icons.draw_close_x(cr, rx + rw / 2.0, ry + rh / 2.0, 4.5, fg, lw=1.1)
+                icons.draw_close_x(cr, rx + rw / 2.0, 14, 4.5, fg, lw=1.0)
             else:
                 if prs:
                     set_cairo_color(cr, p["btn_pressed"])
@@ -334,8 +368,8 @@ class Win11TabBar(Gtk.DrawingArea):
                     cr.fill()
                 fg = p["text_primary"] if focused else p["text_muted"]
                 if name == "min":
-                    icons.draw_minimize_glyph(cr, rx + rw / 2.0, ry + rh / 2.0, fg)
+                    icons.draw_minimize_glyph(cr, rx + rw / 2.0, 14, fg)
                 else:
-                    icons.draw_maximize_glyph(cr, rx + rw / 2.0, ry + rh / 2.0, self.ctrl.is_maximized_state, fg)
+                    icons.draw_maximize_glyph(cr, rx + rw / 2.0, 14, self.ctrl.is_maximized_state, fg)
 
         return False
