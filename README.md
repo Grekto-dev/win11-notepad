@@ -8,6 +8,7 @@ License: [Apache-2.0](LICENSE).
 
 - **Windows 11 Fluent Chrome** — borderless CSD window (`1140×585` default) with 8 px rounded corners, 8-edge resize, drag-to-move title bar, and `46×32 px` caption buttons (`#c42b1c` red Close hover), plus an optional **"Use system title bar"** checkbox in Settings.
 - **Tab Strip & Session Restore** — 41 px title/tab bar with seamless active tab join, live first-line preview for untitled tabs, modified dot (`•` turning into `×` on hover), drag-to-reorder, middle-click close, tab context menu, smooth tab-close collapse animation (`110 ms`), and persistent session restore.
+- **Your Text Is Safe** — open tabs are autosaved and come back after a crash, power cut or logout; files are replaced atomically; the app asks before overwriting changes made by another program or saving characters ANSI cannot store; opening and saving a file leaves its bytes unchanged, Markdown included, unless it mixes line-ending styles.
 - **Menus & Flyouts** — `File`, `Edit`, `View` menus and submenus with `150 ms` vertical reveal animation, automatic hover-switching across open menubar dropdowns, outside-click dismissal, and full keyboard shortcuts (`Ctrl+N/W/O/S/Shift+S/Alt+S/P/Z/Y/F/H/G/E/A`, `F3`, `Shift+F3`, `F5`, `Ctrl++/-/0`).
 - **Markdown & Formatting Toolbar** — `Headings` (`H1`–`H6`, `Body`), `Lists`, `Bold`, `Italic`, `Strikethrough`, `Link`, `Table` (interactive `5×5` grid picker + column/row dialog), `Clear formatting`, and live toggling between **Formatted** (`AA`) and **Markdown syntax** (`M↓`) views.
 - **Floating Find & Replace** — centered overlay card (`167 ms` entrance, `120 ms` Replace row reveal) with live match count, highlighting, `Match case`, `Whole word`, and `Wrap around`.
@@ -23,7 +24,7 @@ License: [Apache-2.0](LICENSE).
 Download `win11-notepad_<version>_all.deb` from the [Releases](../../releases) page, then:
 
 ```bash
-sudo apt install ./win11-notepad_1.0.0_all.deb
+sudo apt install ./win11-notepad_1.1.0_all.deb
 ```
 
 ### Local User Install (from source)
@@ -57,7 +58,7 @@ Produces `dist/win11-notepad_<version>_all.deb` and its `.sha256` checksum.
 ## Tests
 
 ```bash
-xvfb-run -a python3 -m unittest -v tests/test_notepad.py
+xvfb-run -a python3 -m unittest -v tests/test_notepad.py tests/test_data_safety.py tests/test_resize.py
 ```
 
 ## Documentation

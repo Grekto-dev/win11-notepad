@@ -20,6 +20,36 @@ class SmokeDialogOverlay(Gtk.DrawingArea):
         self._anim_t = 0.0
         self._anim_id = 0
         self._on_esc = None
+        self._on_dismiss = None
+
+    def ask(self, win_overlay: Gtk.Overlay, palette: dict, title: str, message: str, choices: list) -> str:
+        """Show a question and wait for the answer, without freezing the interface.
+
+        choices is a list of (id, label); the first one is the accent button. Escape,
+        another dialog or closing the window answer "cancel".
+        """
+        card, body, footer = _make_card_container(lambda: palette, width=440)
+        body.pack_start(_title_lbl(title, palette), False, False, 0)
+        body.pack_start(_body_lbl(message, palette), False, False, 0)
+        loop = GLib.MainLoop()
+        answer = ["cancel"]
+
+        def choose(_btn, cid):
+            answer[0] = cid
+            self.dismiss()
+
+        buttons = []
+        for i, (cid, label) in enumerate(choices):
+            b = Gtk.Button(label=label)
+            b.get_style_context().add_class("np-btn-sec" if i else "np-btn-accent")
+            b.connect("clicked", choose, cid)
+            footer.pack_start(b, True, True, 0)
+            buttons.append(b)
+        self.show_dialog(win_overlay, card)
+        self._on_dismiss = loop.quit
+        buttons[0].grab_focus()
+        loop.run()
+        return answer[0]
 
     def show_dialog(self, win_overlay: Gtk.Overlay, card_widget: Gtk.Widget, on_esc=None):
         """Show a ContentDialog card centered over a smoke dim layer inside the main overlay."""
@@ -76,6 +106,9 @@ class SmokeDialogOverlay(Gtk.DrawingArea):
             self._active_card.destroy()
             self._active_card = None
         self._on_esc = None
+        on_dismiss, self._on_dismiss = self._on_dismiss, None
+        if on_dismiss:
+            on_dismiss()
 
     def is_open(self) -> bool:
         return self._active_card is not None

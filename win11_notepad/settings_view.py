@@ -308,7 +308,8 @@ class SettingsView(Gtk.Box):
         self.connect("draw", self._on_draw_bg)
 
         self.sw = Gtk.ScrolledWindow()
-        self.sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # Scrolling sideways too: otherwise this page dictates the minimum window width
+        self.sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.sw.get_style_context().add_class("np-settings-scroll")
         self.pack_start(self.sw, True, True, 0)
 

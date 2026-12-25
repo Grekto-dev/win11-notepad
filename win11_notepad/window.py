@@ -8,9 +8,10 @@ import webbrowser
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 _X11_LIB = None
+_X11_DPY = None
 
 
 def _get_x11():
@@ -29,15 +30,25 @@ def _get_x11():
             ]
             lib.XDeleteProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
             lib.XFlush.argtypes = [ctypes.c_void_p]
-            lib.XCloseDisplay.argtypes = [ctypes.c_void_p]
             _X11_LIB = lib
         except Exception:
             _X11_LIB = False
             return None
     return _X11_LIB
 
+
+def _get_x11_display(x11):
+    """One shared connection: opening it on every configure event made resizing lag."""
+    global _X11_DPY
+    if _X11_DPY is None:
+        _X11_DPY = x11.XOpenDisplay(None)
+    return _X11_DPY
+
 from .theme import get_palette, build_css, set_cairo_color, rounded_rect, ease_out_cubic
-from .document import DocumentTab, detect_encoding_and_eol, encode_text, LINE_ENDINGS, ENCODINGS, get_encoding_label
+from .document import (
+    DocumentTab, encode_text, lost_characters, read_document, LINE_ENDINGS, ENCODINGS, get_encoding_label,
+)
+from .fileio import file_signature, write_file
 from .i18n import tr
 from . import markdown_engine as md
 from . import icons
@@ -47,6 +58,7 @@ from .statusbar import Win11StatusBar
 from .scrollbar import Win11ScrollOverlay
 from .menus import Win11PopupMenu, MenuItemSpec
 from .findbar import FindReplaceBar
+from .resize import ResizeFrame
 from .settings_view import SettingsView, normalize_style_key
 from .dialogs import (
     SmokeDialogOverlay,
@@ -60,8 +72,6 @@ from .dialogs import (
 
 
 class NotepadWindow(Gtk.ApplicationWindow):
-    RESIZE_MARGIN = 6
-
     def __init__(self, app, config, initial_tabs=None):
         super().__init__(application=app)
         self.app = app
@@ -96,11 +106,16 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self._active_menu_id = None
         self._settings_anim_id = 0
         self._close_queue = []
+        self._max_button_state = None
+        self._external_check_id = 0
+        self._file_monitor = None
 
         # Root overlay (hosts main chrome + full-window ContentDialog smoke overlay)
         self.root_overlay = Gtk.Overlay()
         self.root_overlay.get_style_context().add_class("np-root")
-        self.add(self.root_overlay)
+        self.frame = ResizeFrame(self.root_overlay, self._on_edge_press)
+        self.add(self.frame)
+        self._update_resize_frame()
 
         self.main_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.root_overlay.add(self.main_vbox)
@@ -112,6 +127,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
         # Content stack: "editor" vs "settings"
         self.content_stack = Gtk.Stack()
         self.content_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.content_stack.set_hhomogeneous(False)
         self.main_vbox.pack_start(self.content_stack, True, True, 0)
 
         # --- Editor Page ---
@@ -157,19 +173,17 @@ class NotepadWindow(Gtk.ApplicationWindow):
             self._attach_tab(DocumentTab(word_wrap=self.config.get("word_wrap", True)))
         self.select_tab(0)
 
-        # Events for CSD frame, resize edges, focus, close
-        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
+        # Events for CSD frame, focus, close
         self.connect("draw", self._on_draw_frame)
         self.connect_after("draw", self._on_draw_frame_after)
-        self.connect("motion-notify-event", self._on_win_motion)
-        self.connect("button-press-event", self._on_win_press)
         self.connect("key-press-event", self._on_key_press)
         self.connect("window-state-event", self._on_win_state)
         self.connect("realize", lambda *_: self._sync_win11_max_button())
         self.connect("map-event", lambda *_: self._sync_win11_max_button())
         self.connect("configure-event", lambda *_: self._sync_win11_max_button())
-        self.connect("notify::is-active", lambda *_: (self.tabbar.queue_draw(), self.queue_draw()))
+        self.connect("notify::is-active", self._on_active_changed)
         self.connect("delete-event", self._on_delete_event)
+        self.connect("destroy", self._on_destroy)
 
         self.apply_theme()
         self.show_all()
@@ -215,6 +229,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
         else:
             self.set_decorated(enabled)
         self._sync_win11_max_button()
+        self._update_resize_frame()
         self.tabbar.queue_draw()
         self.queue_draw()
 
@@ -228,21 +243,20 @@ class NotepadWindow(Gtk.ApplicationWindow):
             return
         try:
             xid = gw.get_xid()
-            dpy = x11.XOpenDisplay(None)
-            if not dpy:
+            w = max(200, self.get_allocated_width())
+            state = (xid, w, self.use_system_title_bar)
+            dpy = _get_x11_display(x11)
+            if not dpy or state == self._max_button_state:
                 return
-            try:
-                prop = x11.XInternAtom(dpy, b"_WIN11_MAX_BUTTON", False)
-                if self.use_system_title_bar:
-                    x11.XDeleteProperty(dpy, xid, prop)
-                else:
-                    w = max(200, self.get_allocated_width())
-                    card = x11.XInternAtom(dpy, b"CARDINAL", False)
-                    vals = (ctypes.c_long * 4)(w - Win11TabBar.CAPTION_W * 2, 0, Win11TabBar.CAPTION_W, Win11TabBar.CAPTION_H)
-                    x11.XChangeProperty(dpy, xid, prop, card, 32, 0, vals, 4)
-                x11.XFlush(dpy)
-            finally:
-                x11.XCloseDisplay(dpy)
+            prop = x11.XInternAtom(dpy, b"_WIN11_MAX_BUTTON", False)
+            if self.use_system_title_bar:
+                x11.XDeleteProperty(dpy, xid, prop)
+            else:
+                card = x11.XInternAtom(dpy, b"CARDINAL", False)
+                vals = (ctypes.c_long * 4)(w - Win11TabBar.CAPTION_W * 2, 0, Win11TabBar.CAPTION_W, Win11TabBar.CAPTION_H)
+                x11.XChangeProperty(dpy, xid, prop, card, 32, 0, vals, 4)
+            x11.XFlush(dpy)
+            self._max_button_state = state
         except Exception:
             pass
 
@@ -270,51 +284,11 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.statusbar.set_visible(vis)
 
     # ---------------- CSD Frame & Edge Resize ----------------
-    def _edge_at(self, x: float, y: float):
-        if self.is_maximized_state or self.use_system_title_bar:
-            return None
-        w, h = self.get_allocated_width(), self.get_allocated_height()
-        m = self.RESIZE_MARGIN
-        left = x < m
-        right = x >= w - m
-        top = y < m
-        bottom = y >= h - m
-        if top and left: return Gdk.WindowEdge.NORTH_WEST
-        if top and right: return Gdk.WindowEdge.NORTH_EAST
-        if bottom and left: return Gdk.WindowEdge.SOUTH_WEST
-        if bottom and right: return Gdk.WindowEdge.SOUTH_EAST
-        if left: return Gdk.WindowEdge.WEST
-        if right: return Gdk.WindowEdge.EAST
-        if top: return Gdk.WindowEdge.NORTH
-        if bottom: return Gdk.WindowEdge.SOUTH
-        return None
+    def _on_edge_press(self, edge, event):
+        self.begin_resize_drag(edge, event.button, int(event.x_root), int(event.y_root), event.time)
 
-    def _on_win_motion(self, w, event):
-        edge = self._edge_at(event.x, event.y)
-        gdk_win = self.get_window()
-        if not gdk_win:
-            return False
-        cursor_map = {
-            Gdk.WindowEdge.NORTH_WEST: "nw-resize",
-            Gdk.WindowEdge.NORTH_EAST: "ne-resize",
-            Gdk.WindowEdge.SOUTH_WEST: "sw-resize",
-            Gdk.WindowEdge.SOUTH_EAST: "se-resize",
-            Gdk.WindowEdge.WEST: "w-resize",
-            Gdk.WindowEdge.EAST: "e-resize",
-            Gdk.WindowEdge.NORTH: "n-resize",
-            Gdk.WindowEdge.SOUTH: "s-resize",
-        }
-        cname = cursor_map.get(edge)
-        gdk_win.set_cursor(Gdk.Cursor.new_from_name(self.get_display(), cname) if cname else None)
-        return False
-
-    def _on_win_press(self, w, event):
-        if event.button == 1:
-            edge = self._edge_at(event.x, event.y)
-            if edge is not None:
-                self.begin_resize_drag(edge, event.button, int(event.x_root), int(event.y_root), event.time)
-                return True
-        return False
+    def _update_resize_frame(self):
+        self.frame.set_enabled(not (self.is_maximized_state or self.use_system_title_bar))
 
     def begin_move_drag(self, event):
         super().begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
@@ -327,7 +301,9 @@ class NotepadWindow(Gtk.ApplicationWindow):
 
     def _on_win_state(self, w, event):
         self.is_maximized_state = bool(event.new_window_state & Gdk.WindowState.MAXIMIZED)
-        self.config.set("window_maximized", self.is_maximized_state)
+        if self.config.get("window_maximized") != self.is_maximized_state:
+            self.config.set("window_maximized", self.is_maximized_state)
+        self._update_resize_frame()
         self.tabbar.queue_draw()
         self.queue_draw()
         return False
@@ -376,18 +352,22 @@ class NotepadWindow(Gtk.ApplicationWindow):
         return None
 
     def _attach_tab(self, doc: DocumentTab):
-        doc.buf.connect("changed", self._on_buffer_changed, doc)
+        doc.on_changed = self._on_doc_changed
         doc.buf.connect("mark-set", self._on_cursor_moved, doc)
         self.tabs.append(doc)
+        self._session_changed()
 
-    def _on_buffer_changed(self, buf, doc: DocumentTab):
+    def _on_doc_changed(self, doc: DocumentTab):
+        self.tabbar.queue_draw()
         if doc is self.current_doc():
-            doc.modified = (doc.get_text() != doc.saved_text) or doc.modified
-            if doc.file_path is None and not doc.get_text():
-                doc.modified = False
-            self.tabbar.queue_draw()
             self.statusbar.queue_draw()
             self._update_window_title()
+        self._session_changed()
+
+    def _session_changed(self):
+        """Something worth keeping changed: have the app store the open tabs soon."""
+        if self.app:
+            self.app.schedule_session_save()
 
     def _on_cursor_moved(self, buf, loc, mark, doc: DocumentTab):
         if doc is self.current_doc() and mark == buf.get_insert():
@@ -410,6 +390,8 @@ class NotepadWindow(Gtk.ApplicationWindow):
         self.tabbar.queue_draw()
         self.menubar.queue_draw()
         self.statusbar.queue_draw()
+        self._watch_file(doc)
+        self._session_changed()
         if not self.in_settings:
             self.text_view.grab_focus()
 
@@ -425,6 +407,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
         elif dst <= self.active_idx < src:
             self.active_idx += 1
         self.tabbar.queue_draw()
+        self._session_changed()
 
     def new_tab(self, mode: str = "plain"):
         t = DocumentTab(mode=mode, word_wrap=self.config.get("word_wrap", True))
@@ -482,7 +465,8 @@ class NotepadWindow(Gtk.ApplicationWindow):
         GLib.timeout_add(16, _tick)
 
     def _remove_tab_now(self, idx: int):
-        self.tabs.pop(idx)
+        self.tabs.pop(idx).on_changed = None
+        self._session_changed()
         if not self.tabs:
             self.destroy()
             return
@@ -561,59 +545,153 @@ class NotepadWindow(Gtk.ApplicationWindow):
         if res == Gtk.ResponseType.OK and path:
             self.open_path(path)
 
+    def _error(self, key: str, err):
+        show_info_dialog(self.dialog_mgr, self.root_overlay, self.palette, tr(self.lang, "app_title"), tr(self.lang, key, err=err), lang=self.lang)
+
+    def _find_open_tab(self, path: str):
+        """Return (window, index) of the tab that already shows this file."""
+        real = os.path.realpath(path)
+        for win in (self.app.notepad_windows if self.app else [self]):
+            for i, t in enumerate(win.tabs):
+                if t.file_path and os.path.realpath(t.file_path) == real:
+                    return win, i
+        return None, -1
+
     def open_path(self, path: str):
-        try:
-            raw = open(path, "rb").read()
-        except Exception as e:
-            show_info_dialog(self.dialog_mgr, self.root_overlay, self.palette, tr(self.lang, "app_title"), tr(self.lang, "open_err", err=e), lang=self.lang)
-            return
-
-        text, enc, eol = detect_encoding_and_eol(raw)
-        is_md = path.lower().endswith((".md", ".markdown"))
-        mode = "markdown_formatted" if is_md else "plain"
-
-        # If open_files_mode == new_window and current window already has content
-        cur = self.current_doc()
-        if self.config.get("open_files_mode", "new_tab") == "new_window" and cur and (cur.file_path or cur.get_text()):
-            tab = DocumentTab(text="" if is_md else text, file_path=path, mode=mode, word_wrap=self.config.get("word_wrap", True))
-            tab.encoding = enc
-            tab.line_ending = eol
-            if is_md:
-                md.load_markdown_into_formatted_buffer(tab.buf, text)
-            tab.saved_text = tab.get_text()
-            tab.modified = False
-            tab.undo_mgr.clear()
-            self.app.open_new_window([tab])
+        """Open a file and return the window that shows it."""
+        path = os.path.abspath(path)
+        # Two tabs editing the same file would overwrite each other
+        win, idx = self._find_open_tab(path)
+        if win:
+            win.close_settings()
+            win.select_tab(idx)
+            win.queue_external_check()
             self.config.add_recent_file(path)
-            return
+            return win
+        try:
+            text, enc, eol, sig = read_document(path)
+        except Exception as e:
+            self._error("open_err", e)
+            return self
 
+        is_md = path.lower().endswith((".md", ".markdown"))
+        cur = self.current_doc()
         # Reuse single empty unmodified tab, else open new tab
         reuse = (cur is not None and cur.file_path is None and not cur.modified and not cur.get_text())
         tab = cur if reuse else DocumentTab(word_wrap=self.config.get("word_wrap", True))
         tab.file_path = path
         tab.encoding = enc
         tab.line_ending = eol
-        tab.mode = mode
-        tab.undo_mgr.recording = False
-        if is_md:
-            md.load_markdown_into_formatted_buffer(tab.buf, text)
-        else:
-            tab.buf.set_text(text)
-        tab.undo_mgr.recording = True
-        tab.undo_mgr.clear()
-        tab.mark_saved(path)
+        tab.load_source(text, "markdown_formatted" if is_md else "plain", strict=True)
+        tab.mark_saved(path, sig)
+        self.config.add_recent_file(path)
+
+        # If open_files_mode == new_window and current window already has content
+        if not reuse and self.app and self.config.get("open_files_mode", "new_tab") == "new_window":
+            return self.app.open_new_window([tab])
         if not reuse:
             self._attach_tab(tab)
             self.select_tab(len(self.tabs) - 1)
         else:
             self.select_tab(self.active_idx)
-        self.config.add_recent_file(path)
+        return self
+
+    # ---------------- Changes made by other programs ----------------
+    def _on_active_changed(self, *_):
+        self.tabbar.queue_draw()
+        self.queue_draw()
+        self.queue_external_check()
+
+    def _watch_file(self, doc: DocumentTab):
+        if self._file_monitor:
+            self._file_monitor.cancel()
+            self._file_monitor = None
+        if doc.file_path:
+            try:
+                self._file_monitor = Gio.File.new_for_path(doc.file_path).monitor_file(Gio.FileMonitorFlags.NONE, None)
+                self._file_monitor.connect("changed", lambda *_: self.queue_external_check())
+            except GLib.Error:
+                pass   # no notification on this file system: focus changes still trigger a check
+            self.queue_external_check()
+
+    def queue_external_check(self):
+        """Look at the current file again shortly, merging bursts of notifications."""
+        if self._external_check_id:
+            GLib.source_remove(self._external_check_id)
+        self._external_check_id = GLib.timeout_add(250, self._run_external_check)
+
+    def _run_external_check(self):
+        self._external_check_id = 0
+        if self.is_active() and not self.dialog_mgr.is_open():
+            self.check_external_change(self.current_doc())
+        return False
+
+    def check_external_change(self, doc: DocumentTab):
+        if not doc or not doc.file_path:
+            return
+        sig = file_signature(doc.file_path)
+        if sig == doc.disk_sig:
+            return
+        if sig is None:
+            # Deleted or moved: this tab now holds the only copy
+            doc.forget_saved_state()
+            self._on_doc_changed(doc)
+            return
+        try:
+            text, enc, eol, sig = read_document(doc.file_path)
+        except OSError:
+            return
+        if text in (doc.saved_source, doc.source_text()):
+            doc.set_saved_state(text, enc, eol, sig)
+            self._on_doc_changed(doc)
+            return
+        name = os.path.basename(doc.file_path)
+        lang = self.lang
+        choice = self.dialog_mgr.ask(
+            self.root_overlay, self.palette, tr(lang, "changed_title"),
+            tr(lang, "changed_body_dirty" if doc.modified else "changed_body", filename=name),
+            [("reload", tr(lang, "reload")), ("cancel", tr(lang, "keep_mine"))],
+        )
+        if doc not in self.tabs:
+            return
+        if choice == "reload":
+            line = doc.get_cursor_line_col()[0] - 1
+            mode = doc.mode
+            doc.encoding, doc.line_ending = enc, eol
+            doc.load_source(text, mode, strict=True)
+            doc.mark_saved(doc.file_path, sig)
+            doc.buf.place_cursor(doc.buf.get_iter_at_line(min(line, doc.buf.get_line_count() - 1)))
+            if doc is self.current_doc():
+                self.text_view.scroll_to_mark(doc.buf.get_insert(), 0.1, False, 0.0, 0.0)
+        else:
+            doc.forget_saved_state(sig)
+        self._on_doc_changed(doc)
+        self.text_view.grab_focus()
+
+    def _confirm_overwrite(self, doc: DocumentTab) -> bool:
+        """Before saving over the tab's own file, make sure nobody changed it meanwhile."""
+        sig = file_signature(doc.file_path)
+        if sig is None or sig == doc.disk_sig:
+            return True
+        try:
+            on_disk = read_document(doc.file_path)[0]
+        except OSError:
+            return True
+        if on_disk in (doc.saved_source, doc.source_text()):
+            return True
+        lang = self.lang
+        return self.dialog_mgr.ask(
+            self.root_overlay, self.palette, tr(lang, "changed_title"),
+            tr(lang, "overwrite_body", filename=os.path.basename(doc.file_path)),
+            [("overwrite", tr(lang, "overwrite")), ("cancel", tr(lang, "cancel"))],
+        ) == "overwrite"
 
     def save_doc(self, doc: DocumentTab = None, save_as: bool = False) -> bool:
         doc = doc or self.current_doc()
         if not doc:
             return False
         path = doc.file_path
+        enc_choice, eol_choice = doc.encoding, doc.line_ending
         if save_as or not path:
             lang = self.lang
             dlg = Gtk.FileChooserDialog(
@@ -654,21 +732,35 @@ class NotepadWindow(Gtk.ApplicationWindow):
             dlg.destroy()
             if res != Gtk.ResponseType.OK or not chosen:
                 return False
-            path = chosen
-            doc.encoding = enc_choice
-            doc.line_ending = eol_choice
-
-        text = md.serialize_buffer_to_markdown(doc.buf) if doc.mode == "markdown_formatted" else doc.get_text()
-        try:
-            raw = encode_text(text, doc.encoding, doc.line_ending)
-            with open(path, "wb") as f:
-                f.write(raw)
-        except Exception as e:
-            show_info_dialog(self.dialog_mgr, self.root_overlay, self.palette, tr(self.lang, "app_title"), tr(self.lang, "save_err", err=e), lang=self.lang)
+            path = chosen   # the file chooser already confirmed replacing it
+        elif not self._confirm_overwrite(doc):
             return False
 
+        text = doc.source_text()
+        lost = lost_characters(text, enc_choice)
+        if lost:
+            lang = self.lang
+            choice = self.dialog_mgr.ask(
+                self.root_overlay, self.palette, tr(lang, "ansi_loss_title"),
+                tr(lang, "ansi_loss_body", filename=os.path.basename(path), chars=" ".join(lost[:12]) + (" …" if len(lost) > 12 else "")),
+                [("utf8", tr(lang, "save_as_utf8")), ("anyway", tr(lang, "save_anyway")), ("cancel", tr(lang, "cancel"))],
+            )
+            if choice == "cancel":
+                return False
+            if choice == "utf8":
+                enc_choice = "UTF-8"
+        try:
+            write_file(path, encode_text(text, enc_choice, eol_choice), sync="later")
+        except Exception as e:
+            self._error("save_err", e)
+            return False
+
+        doc.encoding, doc.line_ending = enc_choice, eol_choice
         doc.mark_saved(path)
         self.config.add_recent_file(path)
+        if doc is self.current_doc():
+            self._watch_file(doc)
+        self._session_changed()
         self.tabbar.queue_draw()
         self.statusbar.queue_draw()
         self._update_window_title()
@@ -766,22 +858,13 @@ class NotepadWindow(Gtk.ApplicationWindow):
         doc = self.current_doc()
         if not doc or doc.mode == target_mode:
             return
-        doc.undo_mgr.recording = False
-        if doc.mode == "markdown_formatted" and target_mode == "markdown_syntax":
-            raw = md.serialize_buffer_to_markdown(doc.buf)
-            doc.mode = "markdown_syntax"
-            doc.buf.set_text(raw)
-        elif doc.mode == "markdown_syntax" and target_mode == "markdown_formatted":
-            raw = doc.get_text()
-            doc.mode = "markdown_formatted"
-            md.load_markdown_into_formatted_buffer(doc.buf, raw)
-        elif target_mode == "markdown_formatted":
-            raw = doc.get_text()
-            doc.mode = "markdown_formatted"
-            md.load_markdown_into_formatted_buffer(doc.buf, raw)
-        elif target_mode == "markdown_syntax":
-            doc.mode = "markdown_syntax"
-        doc.undo_mgr.recording = True
+        if "markdown_formatted" in (doc.mode, target_mode):
+            line = doc.get_cursor_line_col()[0] - 1
+            doc.load_source(doc.source_text(), target_mode)
+            doc.buf.place_cursor(doc.buf.get_iter_at_line(min(line, doc.buf.get_line_count() - 1)))
+        else:
+            doc.mode = target_mode
+        self._on_doc_changed(doc)
         self.apply_editor_font_and_wrap()
 
     def _insert_datetime(self):
@@ -823,8 +906,9 @@ class NotepadWindow(Gtk.ApplicationWindow):
         txt = doc.buf.get_text(s, e, True)
         so = s.get_offset()
         new_txt = fn(txt)
-        doc.buf.delete(s, e)
-        doc.buf.insert(doc.buf.get_iter_at_offset(so), new_txt)
+        with doc.undo_mgr.group():
+            doc.buf.delete(s, e)
+            doc.buf.insert(doc.buf.get_iter_at_offset(so), new_txt)
 
     # ---------------- Menus & Popups ----------------
     DROPDOWN_MENUS = {"arquivo", "editar", "exibir", "headings", "lists", "table", "overflow", "writing"}
@@ -1064,17 +1148,13 @@ class NotepadWindow(Gtk.ApplicationWindow):
         doc = self.current_doc()
         if doc and doc.line_ending != k:
             doc.line_ending = k
-            doc.modified = True
-            self.statusbar.queue_draw()
-            self.tabbar.queue_draw()
+            doc.notify_changed()
 
     def _set_encoding(self, ename: str):
         doc = self.current_doc()
         if doc and doc.encoding != ename:
             doc.encoding = ename
-            doc.modified = True
-            self.statusbar.queue_draw()
-            self.tabbar.queue_draw()
+            doc.notify_changed()
 
     def show_tab_context_menu(self, idx: int, event):
         lang = self.lang
@@ -1162,7 +1242,10 @@ class NotepadWindow(Gtk.ApplicationWindow):
             else:
                 off = doc.buf.get_iter_at_mark(doc.buf.get_insert()).get_offset()
                 doc.buf.insert_at_cursor(txt)
-                t = doc.buf.get_tag_table().lookup("link")
+                # Characters that would end the Markdown link early
+                for ch, code in ((" ", "%20"), ("(", "%28"), (")", "%29")):
+                    url = url.replace(ch, code)
+                t = md.link_tag(doc.buf, url)
                 if t:
                     doc.buf.apply_tag(t, doc.buf.get_iter_at_offset(off), doc.buf.get_iter_at_offset(off + len(txt)))
             self.apply_editor_font_and_wrap()
@@ -1210,6 +1293,8 @@ class NotepadWindow(Gtk.ApplicationWindow):
                 self.close_settings()
                 return True
             return False
+        if self.dialog_mgr.is_open():
+            return False   # shortcuts must not act on the document behind a question
 
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
@@ -1318,13 +1403,14 @@ class NotepadWindow(Gtk.ApplicationWindow):
         for t in self.tabs:
             tabs_data.append({
                 "file_path": t.file_path,
-                "text": t.get_text() if (t.modified or not t.file_path) else "",
+                "text": t.source_text() if (t.modified or not t.file_path) else "",
                 "modified": t.modified,
                 "encoding": t.encoding,
                 "line_ending": t.line_ending,
                 "mode": t.mode,
                 "zoom": t.zoom,
                 "word_wrap": t.word_wrap,
+                "disk_sig": t.disk_sig,
             })
         return {"active_idx": self.active_idx, "tabs": tabs_data}
 
@@ -1350,9 +1436,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
 
         dirty = [t for t in self.tabs if t.modified]
         if not dirty:
-            if self.app:
-                self.app.clear_saved_session()
-            else:
+            if not self.app:
                 self.config.save_session([])
             self.destroy()
             if on_closed:
@@ -1361,9 +1445,7 @@ class NotepadWindow(Gtk.ApplicationWindow):
 
         def _prompt_next(rem):
             if not rem:
-                if self.app:
-                    self.app.clear_saved_session()
-                else:
+                if not self.app:
                     self.config.save_session([])
                 self.destroy()
                 if on_closed:
@@ -1382,6 +1464,15 @@ class NotepadWindow(Gtk.ApplicationWindow):
             show_save_prompt(self.dialog_mgr, self.root_overlay, self.palette, d.get_prompt_filename(self.lang), _after, lang=self.lang)
 
         _prompt_next(dirty)
+
+    def _on_destroy(self, *_):
+        if self._external_check_id:
+            GLib.source_remove(self._external_check_id)
+            self._external_check_id = 0
+        if self._file_monitor:
+            self._file_monitor.cancel()
+            self._file_monitor = None
+        self.dialog_mgr.dismiss()
 
     def _on_delete_event(self, w, event):
         self.request_close_window()

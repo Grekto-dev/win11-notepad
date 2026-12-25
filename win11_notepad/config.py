@@ -1,7 +1,11 @@
 """Configuration, recent files, page setup, and session state persistence."""
 import json
 import os
+import sys
+import threading
 from pathlib import Path
+
+from .fileio import write_file
 
 CONFIG_DIR = Path.home() / ".config" / "win11-notepad"
 CONFIG_FILE = CONFIG_DIR / "settings.json"
@@ -44,6 +48,8 @@ DEFAULT_SETTINGS = {
 class AppConfig:
     def __init__(self):
         self.data = json.loads(json.dumps(DEFAULT_SETTINGS))
+        self._session_lock = threading.Lock()
+        self._session_seq = 0
         self.load()
 
     def load(self):
@@ -61,7 +67,7 @@ class AppConfig:
     def save(self):
         try:
             CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            CONFIG_FILE.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+            write_file(CONFIG_FILE, json.dumps(self.data, indent=2, ensure_ascii=False).encode("utf-8"), sync="never")
         except Exception:
             pass
 
@@ -85,18 +91,36 @@ class AppConfig:
         self.data["recent_files"] = []
         self.save()
 
-    def save_session(self, windows_state: list):
-        try:
-            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            SESSION_FILE.write_text(json.dumps({"windows": windows_state}, indent=2, ensure_ascii=False), encoding="utf-8")
-        except Exception:
-            pass
+    def save_session(self, windows_state: list, background: bool = False):
+        """Store the open tabs. In the background, an older state never replaces a newer one."""
+        self._session_seq += 1
+        args = (self._session_seq, SESSION_FILE, windows_state)
+        if background:
+            threading.Thread(target=self._write_session, args=args, daemon=True).start()
+        else:
+            self._write_session(*args)
+
+    def _write_session(self, seq: int, path: Path, windows_state: list):
+        with self._session_lock:
+            if seq != self._session_seq:
+                return   # a newer state is on its way
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                # Private: it holds the text of unsaved documents. The file is replaced before
+                # waiting for the disk: a crash must not lose text to a busy hard disk.
+                data = json.dumps({"windows": windows_state}, ensure_ascii=False).encode("utf-8")
+                write_file(path, data, private=True, sync="later")
+            except Exception as e:
+                print(f"win11-notepad: could not save the session: {e}", file=sys.stderr)
 
     def load_session(self) -> list:
         try:
             if SESSION_FILE.exists():
-                data = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
-                return data.get("windows", [])
+                return json.loads(SESSION_FILE.read_text(encoding="utf-8")).get("windows", [])
         except Exception:
-            pass
+            # Keep an unreadable session for manual recovery instead of overwriting it
+            try:
+                os.replace(SESSION_FILE, SESSION_FILE.with_suffix(".damaged.json"))
+            except OSError:
+                pass
         return []

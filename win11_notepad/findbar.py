@@ -84,6 +84,7 @@ class FindReplaceBar(Gtk.Box):
         self._expanded = False
         self._matches = []   # list of (start_off, end_off)
         self._current_match = -1
+        self._match_key = None   # tab and text revision the matches belong to
         self._anim_id = 0
         self._anim_alpha = 1.0
 
@@ -305,6 +306,7 @@ class FindReplaceBar(Gtk.Box):
         self._current_match = -1
         query = self.find_entry.get_text()
         doc = self.ctrl.current_doc()
+        self._match_key = self._doc_key()
         if not doc or not query:
             self.match_lbl.set_text("")
             return
@@ -359,8 +361,16 @@ class FindReplaceBar(Gtk.Box):
         self.ctrl.text_view.scroll_to_iter(it1, 0.2, False, 0.0, 0.5)
         self.match_lbl.set_text(f"{self._current_match + 1}/{len(self._matches)}")
 
+    def _doc_key(self):
+        doc = self.ctrl.current_doc()
+        return (doc.tab_id, doc.revision) if doc else None
+
+    def _stale(self) -> bool:
+        """True when the text or the tab changed since the search, so offsets are wrong."""
+        return not self._matches or self._match_key != self._doc_key()
+
     def find_next(self):
-        if not self._matches:
+        if self._stale():
             self.refresh_matches(jump=True)
             return
         wrap = self.ctrl.config.get("find_wrap_around", True)
@@ -372,7 +382,7 @@ class FindReplaceBar(Gtk.Box):
             self._select_match(self._current_match + 1)
 
     def find_prev(self):
-        if not self._matches:
+        if self._stale():
             self.refresh_matches(jump=True)
             return
         wrap = self.ctrl.config.get("find_wrap_around", True)
@@ -385,18 +395,31 @@ class FindReplaceBar(Gtk.Box):
 
     def replace_one(self):
         doc = self.ctrl.current_doc()
-        if not doc or not self._matches:
+        if not doc:
+            return
+        if self._stale():
+            self.refresh_matches(jump=True)
             return
         if self._current_match < 0:
             self.find_next()
             return
         rep = self.replace_entry.get_text()
         s, e = self._matches[self._current_match]
-        it1 = doc.buf.get_iter_at_offset(s)
-        it2 = doc.buf.get_iter_at_offset(e)
-        doc.buf.delete(it1, it2)
-        doc.buf.insert(doc.buf.get_iter_at_offset(s), rep)
+        self._clear_highlights()
+        with doc.undo_mgr.group():
+            self._replace_range(doc, s, e, rep)
+        doc.buf.place_cursor(doc.buf.get_iter_at_offset(s + len(rep)))
         self.refresh_matches(jump=True)
+
+    @staticmethod
+    def _replace_range(doc, start: int, end: int, new: str):
+        """Swap a stretch of text, giving the new one the formatting of its first character."""
+        buf = doc.buf
+        tags = buf.get_iter_at_offset(start).get_tags()
+        buf.delete(buf.get_iter_at_offset(start), buf.get_iter_at_offset(end))
+        buf.insert(buf.get_iter_at_offset(start), new)
+        for tag in tags:
+            buf.apply_tag(tag, buf.get_iter_at_offset(start), buf.get_iter_at_offset(start + len(new)))
 
     def replace_all(self):
         doc = self.ctrl.current_doc()
@@ -409,7 +432,14 @@ class FindReplaceBar(Gtk.Box):
         pat_str = re.escape(query)
         if self.ctrl.config.get("find_whole_word", False):
             pat_str = r"\b" + pat_str + r"\b"
-        new_text, n = re.subn(pat_str, lambda _: rep, text, flags=flags)
-        if n > 0:
-            doc.buf.set_text(new_text)
+        self._clear_highlights()
+        with doc.undo_mgr.group():
+            if doc.mode == "markdown_formatted":
+                # set_text would drop the formatting of the whole document
+                for m in reversed(list(re.finditer(pat_str, text, flags=flags))):
+                    self._replace_range(doc, m.start(), m.end(), rep)
+            else:
+                new_text, n = re.subn(pat_str, lambda _: rep, text, flags=flags)
+                if n > 0:
+                    doc.buf.set_text(new_text)
         self.refresh_matches(jump=False)

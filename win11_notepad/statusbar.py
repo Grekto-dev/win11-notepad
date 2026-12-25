@@ -61,12 +61,14 @@ class Win11StatusBar(Gtk.DrawingArea):
         x_ch = x_ln + w_ln
         w_ch = max(106, len(char_txt) * 6.8 + 26)
         x_fmt = x_ch + w_ch
-        w_fmt = max(110, x_zoom - x_fmt)
+        # In a narrow window the middle items give way instead of overlapping
+        left = [("lncol", x_ln, w_ln, ln_txt)]
+        if x_ch + w_ch <= x_zoom:
+            left.append(("chars", x_ch, w_ch, char_txt))
+            if x_zoom - x_fmt >= 110:
+                left.append(("format", x_fmt, x_zoom - x_fmt, fmt_txt))
 
-        return [
-            ("lncol", x_ln, w_ln, ln_txt),
-            ("chars", x_ch, w_ch, char_txt),
-            ("format", x_fmt, w_fmt, fmt_txt),
+        return left + [
             ("zoom", x_zoom, right_w_zoom, zoom_txt),
             ("eol", x_eol, right_w_eol, eol_txt),
             ("enc", x_enc, right_w_enc, enc_txt),

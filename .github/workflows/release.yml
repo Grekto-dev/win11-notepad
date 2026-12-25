@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-pango-1.0 \
-            librsvg2-common xvfb fakeroot dpkg-dev desktop-file-utils
+            librsvg2-common libxtst6 xvfb fakeroot dpkg-dev desktop-file-utils
 
       - name: Check that the tag matches the version in code
         if: startsWith(github.ref, 'refs/tags/v')
@@ -31,7 +31,7 @@ jobs:
           test "$tag_version" = "$code_version"
 
       - name: Run unit & UI tests
-        run: xvfb-run -a python3 -m unittest -v tests/test_notepad.py
+        run: xvfb-run -a python3 -m unittest -v tests/test_notepad.py tests/test_data_safety.py tests/test_resize.py
 
       - name: Validate desktop entry
         run: desktop-file-validate data/dev.cleanroom.Win11Notepad.desktop

@@ -1,10 +1,19 @@
-"""Clean-room Markdown formatting and syntax <-> formatted converter."""
+"""Clean-room Markdown formatting and syntax <-> formatted converter.
+
+Opening and saving must not rewrite the user's file, so parse_markdown() and
+serialize_buffer_to_markdown() are exact inverses: anything the formatted view does
+not understand stays in the text as it was typed.
+"""
 import re
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 HEADING_TAGS = ("h1", "h2", "h3", "h4", "h5", "h6")
+INLINE_TAGS = ("bold", "italic", "strike")
+# How a leading "•" is written back: "-" (also the default), "*" or a literal "•"
+BULLET_TAGS = {"bullet_dash": "-", "bullet_star": "*", "bullet_literal": "•"}
+LINK_PREFIX = "link:"
 HEADING_LABELS = [
     ("h1", "Título", 24),
     ("h2", "Subtítulo", 20),
@@ -14,6 +23,19 @@ HEADING_LABELS = [
     ("h6", "Subseção", 12),
     ("body", "Corpo", 13),
 ]
+
+
+def is_highlight_tag(tag) -> bool:
+    """Search highlights are the only tags that are not part of the document."""
+    return (tag.get_property("name") or "").startswith("find_match")
+
+
+def link_tag(buf: Gtk.TextBuffer, url: str):
+    """Return the tag that marks a link to url, creating it on first use."""
+    name = LINK_PREFIX + url
+    return buf.get_tag_table().lookup(name) or buf.create_tag(
+        name, foreground="#4cc2ff", underline=Pango.Underline.SINGLE
+    )
 
 
 def get_active_inline_states(buf: Gtk.TextBuffer) -> dict:
@@ -107,7 +129,7 @@ def apply_heading(doc, level_key: str):
     tt = buf.get_tag_table()
     for h in HEADING_TAGS:
         t = tt.lookup(h)
-        if t:
+        if t and ls.has_tag(t):
             buf.remove_tag(t, ls, le)
     if level_key in HEADING_TAGS:
         t = tt.lookup(level_key)
@@ -127,10 +149,13 @@ def clear_formatting(doc):
         e = s.copy()
         if not e.ends_line():
             e.forward_to_line_end()
-    tt = buf.get_tag_table()
-    for name in ("bold", "italic", "strike", "code", "link") + HEADING_TAGS:
-        t = tt.lookup(name)
-        if t:
+    tags = []
+    buf.get_tag_table().foreach(lambda t, *_: tags.append(t))
+    for t in tags:
+        if (t.get_property("name") or "") in BULLET_TAGS or is_highlight_tag(t):
+            continue
+        nxt = s.copy()
+        if s.has_tag(t) or (nxt.forward_to_tag_toggle(t) and nxt.compare(e) < 0):
             buf.remove_tag(t, s, e)
 
 
@@ -146,25 +171,30 @@ def toggle_list(doc, numbered: bool = False):
     else:
         start_line = end_line = buf.get_iter_at_mark(buf.get_insert()).get_line()
 
+    formatted = doc.mode == "markdown_formatted"
     for idx, ln in enumerate(range(start_line, end_line + 1), start=1):
         ls = buf.get_iter_at_line(ln)
         le = ls.copy()
         if not le.ends_line():
             le.forward_to_line_end()
         line_txt = buf.get_text(ls, le, True)
+        # Only the list marker changes, so the formatting of the line survives
+        bullet = re.match(r"^\s*([-*+•]\s+)", line_txt)
+        number = re.match(r"^\s*(\d+\.\s+)", line_txt)
+        old = bullet or number
         if numbered:
-            if re.match(r"^\s*\d+\.\s+", line_txt):
-                new_txt = re.sub(r"^(\s*)\d+\.\s+", r"\1", line_txt)
-            else:
-                new_txt = f"{idx}. " + re.sub(r"^(\s*)[-*+]\s+", r"\1", line_txt)
+            marker = "" if number else f"{idx}. "
         else:
-            if re.match(r"^\s*[-*+]\s+", line_txt):
-                new_txt = re.sub(r"^(\s*)[-*+]\s+", r"\1", line_txt)
-            else:
-                new_txt = "• " + re.sub(r"^(\s*)\d+\.\s+", r"\1", line_txt) if doc.mode == "markdown_formatted" else "- " + line_txt
-        off = ls.get_offset()
-        buf.delete(ls, le)
-        buf.insert(buf.get_iter_at_offset(off), new_txt)
+            marker = "" if bullet else ("• " if formatted else "- ")
+        base = ls.get_offset()
+        pos = base + (old.start(1) if old else 0)
+        if old:
+            buf.delete(buf.get_iter_at_offset(pos), buf.get_iter_at_offset(base + old.end(1)))
+        if marker:
+            buf.insert(buf.get_iter_at_offset(pos), marker)
+            tag = buf.get_tag_table().lookup("bullet_dash")
+            if marker == "• " and tag:
+                buf.apply_tag(tag, buf.get_iter_at_offset(pos), buf.get_iter_at_offset(pos + 1))
 
 
 def indent_line(doc, increase: bool = True):
@@ -198,108 +228,140 @@ def insert_table_markdown(doc, cols: int, rows: int, col_word: str = "Column"):
     buf.insert_at_cursor(table_str)
 
 
+def _tag_intervals(buf: Gtk.TextBuffer, tag):
+    """Offsets (start, end) of every stretch of text that carries tag."""
+    it = buf.get_start_iter()
+    start = 0 if it.has_tag(tag) else None
+    while it.forward_to_tag_toggle(tag):
+        if start is None:
+            start = it.get_offset()
+        else:
+            yield start, it.get_offset()
+            start = None
+    if start is not None:
+        yield start, buf.get_char_count()
+
+
 def serialize_buffer_to_markdown(buf: Gtk.TextBuffer) -> str:
-    """Convert formatted TextBuffer tags into clean Markdown text."""
-    lines_out = []
-    tt = buf.get_tag_table()
-    total_lines = buf.get_line_count()
-    for ln in range(total_lines):
-        ls = buf.get_iter_at_line(ln)
-        le = ls.copy()
-        if not le.ends_line():
-            le.forward_to_line_end()
-        line_text = buf.get_text(ls, le, True)
-        # Check heading tag at line start
-        h_prefix = ""
-        for idx, h in enumerate(HEADING_TAGS, start=1):
-            t = tt.lookup(h)
-            if t and ls.has_tag(t):
-                h_prefix = "#" * idx + " "
+    """Convert formatted TextBuffer tags into Markdown text."""
+    text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)
+    tags = []
+    buf.get_tag_table().foreach(lambda t, *_: tags.append(t))
+
+    events = {}   # offset -> [(state key, value)], endings before beginnings
+    for tag in tags:
+        name = tag.get_property("name") or ""
+        if name in INLINE_TAGS:
+            key, value = name, True
+        elif name in HEADING_TAGS:
+            key, value = "heading", int(name[1:])
+        elif name in BULLET_TAGS:
+            key, value = "bullet", BULLET_TAGS[name]
+        elif name.startswith(LINK_PREFIX):
+            key, value = "link", name[len(LINK_PREFIX):]
+        else:
+            continue
+        for a, b in _tag_intervals(buf, tag):
+            events.setdefault(a, []).append((key, value))
+            events.setdefault(b, []).insert(0, (key, None))
+    order = sorted(events)
+    state = {"heading": None, "bullet": None, "link": None, "bold": None, "italic": None, "strike": None}
+    nxt = 0
+
+    def inline():
+        return state["link"], state["strike"], state["bold"], state["italic"]
+
+    out = []
+    ls = 0
+    for line in text.split("\n"):
+        le = ls + len(line)
+        while nxt < len(order) and order[nxt] <= ls:
+            state.update(events[order[nxt]])
+            nxt += 1
+        prefix = "#" * state["heading"] + " " if state["heading"] else ""
+        pos = ls
+        if line.startswith("• "):
+            prefix += state["bullet"] or ("•" if state["heading"] else "-")
+            pos += 1
+        segs = []   # [text, inline state]
+        while True:
+            end = order[nxt] if nxt < len(order) and order[nxt] < le else le
+            if end > pos:
+                if segs and segs[-1][1] == inline():
+                    segs[-1][0] += text[pos:end]
+                else:
+                    segs.append([text[pos:end], inline()])
+                pos = end
+            if end == le:
                 break
-        # Inline spans
-        spans = []
-        cur = ls.copy()
-        while cur.compare(le) < 0:
-            nxt = cur.copy()
-            nxt.forward_char()
-            ch = buf.get_text(cur, nxt, True)
-            b = bool(tt.lookup("bold") and cur.has_tag(tt.lookup("bold")))
-            it = bool(tt.lookup("italic") and cur.has_tag(tt.lookup("italic")))
-            st = bool(tt.lookup("strike") and cur.has_tag(tt.lookup("strike")))
-            spans.append((ch, b, it, st))
-            cur = nxt
-        if len(spans) >= 2 and spans[0][0] == "•" and spans[1][0] == " ":
-            spans[0] = ("-", False, False, False)
-        out = []
-        i = 0
-        while i < len(spans):
-            _, b, it, st = spans[i]
-            j = i + 1
-            while j < len(spans) and spans[j][1:] == (b, it, st):
-                j += 1
-            seg = "".join(s[0] for s in spans[i:j])
-            if st:
+            state.update(events[order[nxt]])
+            nxt += 1
+        for seg, (link, strike, bold, italic) in segs:
+            if link:
+                seg = f"[{seg}]({link})"
+            if strike:
                 seg = f"~~{seg}~~"
-            if b and it:
-                seg = f"***{seg}***"
-            elif b:
-                seg = f"**{seg}**"
-            elif it:
-                seg = f"*{seg}*"
-            out.append(seg)
-            i = j
-        lines_out.append(h_prefix + "".join(out))
-    return "\n".join(lines_out)
+            if bold or italic:
+                mark = "*" * (2 * bool(bold) + bool(italic))
+                seg = f"{mark}{seg}{mark}"
+            prefix += seg
+        out.append(prefix)
+        ls = le + 1
+    return "\n".join(out)
+
+
+_INLINE = re.compile(
+    r"\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*([^*]+?)\*|~~(.+?)~~|\[([^\[\]]+)\]\(([^()\s]+)\)"
+)
+_INLINE_NAMES = {1: ("bold", "italic"), 2: ("bold",), 3: ("italic",), 4: ("strike",)}
+
+
+def parse_markdown(md_text: str):
+    """Return (visible text, [(tag name, start, end)]) for the formatted view."""
+    parts = []
+    runs = []
+    off = 0
+
+    def emit(chunk):
+        nonlocal off
+        parts.append(chunk)
+        off += len(chunk)
+
+    for idx, line in enumerate(md_text.split("\n")):
+        if idx:
+            emit("\n")
+        start = off
+        heading = re.match(r"(#{1,6}) (?=.)", line)
+        if heading:
+            line = line[heading.end():]
+        elif line[:2] in ("- ", "* ", "• "):
+            name = {"-": "bullet_dash", "*": "bullet_star", "•": "bullet_literal"}[line[0]]
+            runs.append((name, off, off + 1))
+            emit("• ")
+            line = line[2:]
+        pos = 0
+        for m in _INLINE.finditer(line):
+            emit(line[pos:m.start()])
+            s = off
+            if m.group(6):
+                emit(m.group(5))
+                runs.append((LINK_PREFIX + m.group(6), s, off))
+            else:
+                emit(m.group(m.lastindex))
+                runs.extend((name, s, off) for name in _INLINE_NAMES[m.lastindex])
+            pos = m.end()
+        emit(line[pos:])
+        if heading:
+            runs.append((f"h{len(heading.group(1))}", start, off))
+    return "".join(parts), runs
 
 
 def load_markdown_into_formatted_buffer(buf: Gtk.TextBuffer, md_text: str):
-    """Parse basic Markdown syntax into rich TextBuffer tags."""
-    raw_lines = md_text.splitlines()
-    buf.set_text("")
+    """Show Markdown source as rich text."""
+    text, runs = parse_markdown(md_text)
+    buf.set_text(text)
     tt = buf.get_tag_table()
-    for idx, line in enumerate(raw_lines):
-        if idx > 0:
-            buf.insert(buf.get_end_iter(), "\n")
-        h_level = None
-        m = re.match(r"^(#{1,6})\s+(.*)$", line)
-        if m:
-            h_level = f"h{len(m.group(1))}"
-            line = m.group(2)
-        elif re.match(r"^[-*]\s+", line):
-            line = "• " + line[2:]
-
-        line_start_off = buf.get_char_count()
-        # Parse inline **bold**, *italic*, ~~strike~~
-        pos = 0
-        pattern = re.compile(r"(\*\*\*.*?\*\*\*|\*\*.*?\*\*|\*[^*]+?\*|~~.*?~~)")
-        for match in pattern.finditer(line):
-            if match.start() > pos:
-                buf.insert(buf.get_end_iter(), line[pos:match.start()])
-            tok = match.group(0)
-            tags = []
-            if tok.startswith("***") and tok.endswith("***"):
-                inner = tok[3:-3]
-                tags = ["bold", "italic"]
-            elif tok.startswith("**") and tok.endswith("**"):
-                inner = tok[2:-2]
-                tags = ["bold"]
-            elif tok.startswith("~~") and tok.endswith("~~"):
-                inner = tok[2:-2]
-                tags = ["strike"]
-            else:
-                inner = tok[1:-1]
-                tags = ["italic"]
-            s_off = buf.get_char_count()
-            buf.insert(buf.get_end_iter(), inner)
-            e_off = buf.get_char_count()
-            for tname in tags:
-                t = tt.lookup(tname)
-                if t:
-                    buf.apply_tag(t, buf.get_iter_at_offset(s_off), buf.get_iter_at_offset(e_off))
-            pos = match.end()
-        if pos < len(line):
-            buf.insert(buf.get_end_iter(), line[pos:])
-        if h_level:
-            t = tt.lookup(h_level)
-            if t:
-                buf.apply_tag(t, buf.get_iter_at_offset(line_start_off), buf.get_end_iter())
+    for name, a, b in runs:
+        tag = link_tag(buf, name[len(LINK_PREFIX):]) if name.startswith(LINK_PREFIX) else tt.lookup(name)
+        if tag:
+            buf.apply_tag(tag, buf.get_iter_at_offset(a), buf.get_iter_at_offset(b))

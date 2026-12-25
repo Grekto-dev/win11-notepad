@@ -308,7 +308,8 @@ class TestNotepadWindowUI(unittest.TestCase):
             self._pump(10)
         self.assertEqual(len(app2.notepad_windows), 1)
         self.assertIs(app2.notepad_windows[0], w2)
-        self.assertEqual(app2.config.load_session(), [])
+        stored = [t["text"] for w in app2.config.load_session() for t in w["tabs"]]
+        self.assertEqual(stored, ["Window 2 Keep"])
 
         # Remaining single window goes back to auto-restore on close (no prompt!)
         w2.request_close_window()
